@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import BlotTrackLogo from './BlotTrackLogo';
+import blotTrackLogoImg from '../assets/BlotTrack 1.png';
 import './Navbar.css';
 
 function Navbar({ language = 'bikol', onLanguageChange }) {
@@ -38,7 +38,11 @@ function Navbar({ language = 'bikol', onLanguageChange }) {
         {/* Brand Logo */}
         <Link to="/" className="navbar-brand">
           <div className="navbar-seal" aria-hidden="true">
-            <BlotTrackLogo size={26} useImage={true} />
+            <img
+              src={blotTrackLogoImg}
+              alt=""
+              className="blottrack-logo-img"
+            />
           </div>
           <div className="navbar-brand-text">
             <span className="navbar-title">BlotTrack</span>
