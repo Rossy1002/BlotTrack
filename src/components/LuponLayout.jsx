@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ShieldCheck,
 } from 'lucide-react';
+import blotTrackLogoImg from '../assets/BlotTrack 1.png';
 import './LuponLayout.css';
 
 function LuponLayout({
@@ -108,21 +109,10 @@ function LuponLayout({
         <div className="lupon-topbar-left">
           <Link to="/lupon-dashboard" className="lupon-brand">
             <img
-              src="/blottrack-logo.png"
+              src={blotTrackLogoImg}
               alt="BlotTrack Seal"
               className="lupon-brand-seal"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                e.currentTarget.nextSibling.style.display = 'flex';
-              }}
             />
-            <span
-              className="lupon-brand-seal-fallback"
-              style={{ display: 'none' }}
-              aria-hidden="true"
-            >
-              BT
-            </span>
             <div className="lupon-brand-text">
               <span className="lupon-brand-name">BlotTrack</span>
               <span className="lupon-brand-sub">
