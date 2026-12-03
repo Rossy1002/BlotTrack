@@ -86,7 +86,7 @@ function getPartiesLabel(caseRecord) {
 }
 
 function LuponHearings({ language = 'bikol', onLanguageChange }) {
-  const { currentUser, cases, hearings, saveHearing } = useBlotTrack();
+  const { currentUser, cases, hearings, saveHearing, showToast } = useBlotTrack();
   const activeBarangay = currentUser?.barangayName || 'Abella';
 
   const [deliveredIds, setDeliveredIds] = useState({});
@@ -95,7 +95,6 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
   const [showUrgentOnly, setShowUrgentOnly] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
-  const [actionNotice, setActionNotice] = useState('');
 
   const brgyCaseMap = useMemo(() => {
     const map = new Map();
@@ -167,13 +166,11 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       caseDetailsLabel: 'Detalye ng kaso',
       rescheduleLabel: 'Reschedule',
       emptyState: 'Mayo nin nakatalaan na hearing para sa piniling filter.',
+      smsSentTitle: 'Naipadara an SMS',
       smsSentNotice: (id) => `Naipadara na an SMS reminder para sa kaso ${id}.`,
+      summonsTitle: 'Andam na an Patawag',
       summonsNotice: (id) =>
         `Andam na an printable Patawag (Summons) para sa kaso ${id}.`,
-      scheduledSuccessNotice: (id) =>
-        `Matrayumpong nai-iskedyul an hearing para sa kaso ${id}.`,
-      rescheduledSuccessNotice: (id) =>
-        `Na-update na an skedyul kan hearing para sa kaso ${id}.`,
     },
     en: {
       reportBtn: 'Report a System Problem',
@@ -201,12 +198,10 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       caseDetailsLabel: 'Case details',
       rescheduleLabel: 'Reschedule',
       emptyState: 'No hearings scheduled for the selected filter.',
+      smsSentTitle: 'SMS Reminder Sent',
       smsSentNotice: (id) => `SMS reminder sent for case ${id}.`,
+      summonsTitle: 'Summons Ready',
       summonsNotice: (id) => `Printable Summons prepared for case ${id}.`,
-      scheduledSuccessNotice: (id) =>
-        `Successfully scheduled hearing for case ${id}.`,
-      rescheduledSuccessNotice: (id) =>
-        `Hearing schedule updated for case ${id}.`,
     },
   };
 
@@ -219,20 +214,28 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
     ? formattedHearings.filter((h) => h.isUrgent)
     : formattedHearings;
 
-  const triggerNotice = (message) => {
-    setActionNotice(message);
-    setTimeout(() => {
-      setActionNotice((current) => (current === message ? '' : current));
-    }, 3000);
-  };
-
   const handleSendReminder = (hearingItem) => {
     setDeliveredIds((prev) => ({ ...prev, [hearingItem.hearingId]: true }));
-    triggerNotice(t.smsSentNotice(hearingItem.id));
+    showToast({
+      variant: 'success',
+      title: t.smsSentTitle,
+      message: t.smsSentNotice(hearingItem.id),
+      onUndo: () => {
+        setDeliveredIds((prev) => {
+          const next = { ...prev };
+          delete next[hearingItem.hearingId];
+          return next;
+        });
+      },
+    });
   };
 
   const handlePrintSummons = (id) => {
-    triggerNotice(t.summonsNotice(id));
+    showToast({
+      variant: 'info',
+      title: t.summonsTitle,
+      message: t.summonsNotice(id),
+    });
   };
 
   const handleOpenNewSchedule = () => {
@@ -256,12 +259,6 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       hearingTime: updatedHearing.hearingTime,
       venue: updatedHearing.room,
     });
-
-    if (isReschedule) {
-      triggerNotice(t.rescheduledSuccessNotice(updatedHearing.id));
-    } else {
-      triggerNotice(t.scheduledSuccessNotice(updatedHearing.id));
-    }
   };
 
   return (
@@ -290,14 +287,6 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
             <span>{t.scheduleBtn}</span>
           </button>
         </div>
-
-        {/* Action Feedback Toast */}
-        {actionNotice && (
-          <div className="hearings-feedback-banner" role="status" aria-live="polite">
-            <Check size={15} strokeWidth={2.4} aria-hidden="true" />
-            <span>{actionNotice}</span>
-          </div>
-        )}
 
         {/* Urgent 15-Day Limit Banner */}
         <div className="hearings-urgent-banner" role="status">

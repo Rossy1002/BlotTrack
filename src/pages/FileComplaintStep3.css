@@ -87,3 +87,16 @@
   opacity: 0.65;
   cursor: not-allowed;
 }
+
+.form-input[type='date'] {
+  cursor: pointer;
+}
+
+.form-input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.form-input[type='date']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}

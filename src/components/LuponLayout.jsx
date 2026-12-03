@@ -68,12 +68,33 @@ function LuponLayout({
 
   const isSettingsRoute = location.pathname.startsWith('/lupon-settings');
   const [settingsExpanded, setSettingsExpanded] = useState(isSettingsRoute);
-  const [largeText, setLargeText] = useState(false);
-  const [highContrast, setHighContrast] = useState(false);
+  const [largeText, setLargeText] = useState(
+    () => localStorage.getItem('blottrack_large_text') === 'true'
+  );
+  const [highContrast, setHighContrast] = useState(
+    () => localStorage.getItem('blottrack_high_contrast') === 'true'
+  );
 
   useEffect(() => {
     setSettingsExpanded(isSettingsRoute);
   }, [isSettingsRoute]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (largeText) {
+      root.style.fontSize = '118.75%'; // Scales 16px base -> 19px across all rem units
+      root.classList.add('is-large-text');
+    } else {
+      root.style.fontSize = '';
+      root.classList.remove('is-large-text');
+    }
+    localStorage.setItem('blottrack_large_text', String(largeText));
+  }, [largeText]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-high-contrast', highContrast);
+    localStorage.setItem('blottrack_high_contrast', String(highContrast));
+  }, [highContrast]);
 
   const navItems = [
     {

@@ -10,11 +10,12 @@ const ALLOWED_REPORT_TYPES = ['blotter', 'kp'];
 function FileComplaintStep6({ language = 'bikol' }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { submitComplaint } = useBlotTrack();
+  const { submitComplaint, showToast } = useBlotTrack();
+  const isBikol = language !== 'en';
   const state = location.state || {};
   const hasWizardState = Boolean(location.state);
 
-  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [isConfirmed, setIsConfirmed] = useState(true);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -26,9 +27,9 @@ function FileComplaintStep6({ language = 'bikol' }) {
       stepHeading: 'Suri-on asin ipasa',
       stepSubheading: 'Siguraduhon na tama an gabos na impormasyon.',
       row1Title: 'Klase nin report',
-      row2Title: 'Your details',
+      row2Title: 'Saimong detalye',
       row3Title: 'Report',
-      row4Title: 'Other party',
+      row4Title: 'Ibang partido',
       row5Title: 'Evidence',
       editBtn: 'Edit',
       confirmLabel: 'Kinukumpirmar ko na tama an impormasyong itinao ko.',
@@ -178,6 +179,11 @@ function FileComplaintStep6({ language = 'bikol' }) {
     const validationErrors = validateBeforeSubmit();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      showToast({
+        variant: 'caution',
+        title: isBikol ? 'Dai Pa Kumpleto' : 'Review Required',
+        message: validationErrors.wizard || validationErrors.confirm,
+      });
       return;
     }
 
@@ -230,6 +236,14 @@ function FileComplaintStep6({ language = 'bikol' }) {
         },
       ],
       evidence: mappedEvidence,
+    });
+
+    showToast({
+      variant: 'success',
+      title: isBikol ? 'Naipasa na an Reklamo' : 'Complaint Submitted',
+      message: isBikol
+        ? `Naitala na an saimong report (${createdCase.caseNumber}) asin naghahalat nin verification kan Lupon.`
+        : `Your report (${createdCase.caseNumber}) has been submitted and is pending Lupon verification.`,
     });
 
     navigate('/file-complaint/submitted', {

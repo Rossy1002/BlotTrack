@@ -53,3 +53,68 @@
   opacity: 0.65;
   cursor: not-allowed;
 }
+
+.step4-people-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.step4-person-block + .step4-person-block {
+  padding-top: 1.25rem;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.step4-person-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.step4-person-badge {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #1e3a8a;
+  background: #eff6ff;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+}
+
+.step4-remove-person-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: none;
+  border: none;
+  color: #dc2626;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  border-radius: 6px;
+}
+
+.step4-remove-person-btn:hover {
+  background: #fef2f2;
+}
+
+.step4-add-person-btn {
+  margin-top: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #f8fafc;
+  border: 1px dashed #94a3b8;
+  color: #1e3a8a;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.55rem 0.95rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.step4-add-person-btn:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+}

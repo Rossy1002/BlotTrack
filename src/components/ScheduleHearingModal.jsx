@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Calendar, X, ChevronDown, MessageSquare, Clock } from 'lucide-react';
 import { DEMO_TODAY_DATE } from '../data/demoConfig';
 import { useBlotTrack } from '../context/BlotTrackContext';
+import ConfirmModal from './ConfirmModal';
 import './ScheduleHearingModal.css';
 
 const NOTICE_OPTIONS = [
@@ -149,6 +150,11 @@ const VALIDATION_TEXT = {
     confirming: 'Kinukumpirmar...',
     confirm: 'Kumpirmaron an Iskedyul',
     cancel: 'Ikansela',
+    toastCautionTitle: 'Suri-on an Iskedyul',
+    toastSuccessTitle: 'Nakaiskedyul na an Pagdinig',
+    toastRescheduleTitle: 'Na-reschedule na an Pagdinig',
+    toastSuccessMessage: (notice, id, date, time) =>
+      `Naitala na an ${notice} para sa Kaso ${id} sa ${date}, ${time}.`,
   },
   en: {
     kpCaseRequired: 'Please select a valid KP Case.',
@@ -171,6 +177,11 @@ const VALIDATION_TEXT = {
     confirming: 'Confirming...',
     confirm: 'Confirm Schedule',
     cancel: 'Cancel',
+    toastCautionTitle: 'Check Hearing Details',
+    toastSuccessTitle: 'Hearing Scheduled',
+    toastRescheduleTitle: 'Hearing Rescheduled',
+    toastSuccessMessage: (notice, id, date, time) =>
+      `${notice} for Case ${id} has been scheduled on ${date} at ${time}.`,
   },
 };
 
@@ -181,7 +192,7 @@ function ScheduleHearingModal({
   initialHearing = null,
   language = 'bikol',
 }) {
-  const { currentUser, cases, users } = useBlotTrack();
+  const { currentUser, cases, users, showToast } = useBlotTrack();
   const isReschedule = Boolean(initialHearing);
   const msg = VALIDATION_TEXT[language === 'en' ? 'en' : 'bikol'];
 
@@ -234,6 +245,14 @@ function ScheduleHearingModal({
   const [pangkatMembers, setPangkatMembers] = useState(['', '', '']);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmLabel: '',
+    variant: 'primary',
+    onConfirm: () => {},
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -276,11 +295,13 @@ function ScheduleHearingModal({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
+      if (e.key === 'Escape' && !isSubmitting && !confirmDialog.isOpen) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, isSubmitting]);
+  }, [isOpen, onClose, isSubmitting, confirmDialog.isOpen]);
 
   if (!isOpen) return null;
 
@@ -378,11 +399,23 @@ function ScheduleHearingModal({
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      const firstError =
+        validationErrors.selectedCase ||
+        validationErrors.dateInput ||
+        validationErrors.timeInput ||
+        validationErrors.roomVenue ||
+        validationErrors.noticeType ||
+        validationErrors.pangkatMembers ||
+        validationErrors.luponMember;
+      showToast({
+        variant: 'caution',
+        title: msg.toastCautionTitle,
+        message: firstError,
+      });
       return;
     }
 
     setErrors({});
-    setIsSubmitting(true);
 
     const [rawId, rawParties] = selectedCase.split(' • ');
     const parsedISO = parseHearingDateToISO(dateInput.trim());
@@ -418,413 +451,457 @@ function ScheduleHearingModal({
       noticeDelivered: true,
     };
 
-    if (onConfirmSchedule) {
-      onConfirmSchedule(scheduledRecord, isReschedule);
-    }
-
-    setIsSubmitting(false);
-    onClose();
+    const isEn = language === 'en';
+    setConfirmDialog({
+      isOpen: true,
+      title: isEn
+        ? isReschedule
+          ? 'Reschedule Hearing?'
+          : 'Schedule Hearing?'
+        : isReschedule
+          ? 'I-reschedule an Pagdinig?'
+          : 'Iskedyul an Pagdinig?',
+      message: isEn
+        ? `Confirm ${noticeType} for Case ${scheduledRecord.id} on ${dateInput.trim()} at ${timeInput.trim()} (${roomVenue.trim()})?`
+        : `Kumpirmaron an ${noticeType} para sa Kaso ${scheduledRecord.id} sa ${dateInput.trim()}, ${timeInput.trim()} (${roomVenue.trim()})?`,
+      confirmLabel: msg.confirm,
+      variant: 'primary',
+      onConfirm: () => {
+        setIsSubmitting(true);
+        if (onConfirmSchedule) {
+          onConfirmSchedule(scheduledRecord, isReschedule);
+        }
+        showToast({
+          variant: 'success',
+          title: isReschedule
+            ? msg.toastRescheduleTitle
+            : msg.toastSuccessTitle,
+          message: msg.toastSuccessMessage(
+            noticeType,
+            scheduledRecord.id,
+            dateInput.trim(),
+            timeInput.trim()
+          ),
+        });
+        setIsSubmitting(false);
+        onClose();
+      },
+    });
   };
 
   return (
-    <div
-      className="sched-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="schedModalHeading"
-      onClick={() => {
-        if (!isSubmitting) onClose();
-      }}
-    >
-      <div className="sched-modal-card" onClick={(e) => e.stopPropagation()}>
-        {/* Top Modal Header */}
-        <div className="sched-modal-header">
-          <div className="sched-modal-header-left">
-            <div className="sched-modal-icon-box" aria-hidden="true">
-              <Calendar size={19} strokeWidth={2} />
-            </div>
-            <div>
-              <h2 id="schedModalHeading" className="sched-modal-title">
-                Mag-iskedyul nin Pagdinig
-              </h2>
-              <p className="sched-modal-subtitle">
-                Magpili nin bakanteng petsa sa laog kan itinalaan na panahon.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="sched-modal-close-btn"
-            aria-label="Close modal"
-            disabled={isSubmitting}
-            onClick={onClose}
-          >
-            <X size={16} strokeWidth={2.2} />
-          </button>
-        </div>
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="sched-modal-body">
-            {/* Row 1: KP Case * */}
-            <div className="sched-field">
-              <label htmlFor="schedKpCase" className="sched-label">
-                KP Case <span className="sched-required">*</span>
-              </label>
-              <div className="sched-select-wrapper">
-                <select
-                  id="schedKpCase"
-                  className={`sched-select ${
-                    errors.selectedCase ? 'is-invalid' : ''
-                  }`}
-                  aria-invalid={Boolean(errors.selectedCase)}
-                  value={selectedCase}
-                  onChange={(e) => {
-                    setSelectedCase(e.target.value);
-                    if (
-                      errors.selectedCase ||
-                      errors.dateInput ||
-                      errors.pangkatMembers
-                    ) {
-                      setErrors((prev) => ({
-                        ...prev,
-                        selectedCase: undefined,
-                        dateInput: undefined,
-                        pangkatMembers: undefined,
-                      }));
-                    }
-                  }}
-                >
-                  {caseOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.value}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={16}
-                  strokeWidth={2}
-                  className="sched-select-chevron"
-                  aria-hidden="true"
-                />
+    <>
+      <div
+        className="sched-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="schedModalHeading"
+        onClick={() => {
+          if (!isSubmitting && !confirmDialog.isOpen) onClose();
+        }}
+      >
+        <div className="sched-modal-card" onClick={(e) => e.stopPropagation()}>
+          {/* Top Modal Header */}
+          <div className="sched-modal-header">
+            <div className="sched-modal-header-left">
+              <div className="sched-modal-icon-box" aria-hidden="true">
+                <Calendar size={19} strokeWidth={2} />
               </div>
-              {errors.selectedCase && (
-                <p className="sched-error-text" role="alert">
-                  {errors.selectedCase}
+              <div>
+                <h2 id="schedModalHeading" className="sched-modal-title">
+                  Mag-iskedyul nin Pagdinig
+                </h2>
+                <p className="sched-modal-subtitle">
+                  Magpili nin bakanteng petsa sa laog kan itinalaan na panahon.
                 </p>
-              )}
-            </div>
-
-            {/* Conditional Pangkat Deadline Warning Banner */}
-            {showConciliationFields && (
-              <div className="sched-pangkat-banner" role="status">
-                <Clock
-                  size={17}
-                  strokeWidth={2}
-                  className="sched-pangkat-icon"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="sched-pangkat-title">
-                    Katapusan kan Pangkat:{' '}
-                    {activeCaseMeta?.pangkatDeadline || 'Nobyembre 18, 2026'}
-                  </p>
-                  <p className="sched-pangkat-sub">
-                    {activeCaseMeta?.daysLeftText ||
-                      '12 na aldaw na natatada • An piniling petsa dapat nasa laog kan aktibong panahon o nakarekord na ekstensyon.'}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Row 2: Petsa * & Oras * */}
-            <div className="sched-two-col">
-              <div className="sched-field">
-                <label htmlFor="schedDate" className="sched-label">
-                  Petsa <span className="sched-required">*</span>
-                </label>
-                <input
-                  id="schedDate"
-                  type="text"
-                  className={`sched-input ${
-                    errors.dateInput ? 'is-invalid' : ''
-                  }`}
-                  placeholder="e.g. 2026-11-05 or Nobyembre 5, 2026"
-                  aria-invalid={Boolean(errors.dateInput)}
-                  aria-describedby={
-                    errors.dateInput ? 'schedDateError' : undefined
-                  }
-                  value={dateInput}
-                  onChange={(e) => {
-                    setDateInput(e.target.value);
-                    if (errors.dateInput) {
-                      setErrors((prev) => ({ ...prev, dateInput: undefined }));
-                    }
-                  }}
-                />
-                {errors.dateInput && (
-                  <p
-                    id="schedDateError"
-                    className="sched-error-text"
-                    role="alert"
-                  >
-                    {errors.dateInput}
-                  </p>
-                )}
-              </div>
-
-              <div className="sched-field">
-                <label htmlFor="schedTime" className="sched-label">
-                  Oras <span className="sched-required">*</span>
-                </label>
-                <input
-                  id="schedTime"
-                  type="text"
-                  className={`sched-input ${
-                    errors.timeInput ? 'is-invalid' : ''
-                  }`}
-                  placeholder="e.g. 9:00 AM"
-                  aria-invalid={Boolean(errors.timeInput)}
-                  aria-describedby={
-                    errors.timeInput ? 'schedTimeError' : undefined
-                  }
-                  value={timeInput}
-                  onChange={(e) => {
-                    setTimeInput(e.target.value);
-                    if (errors.timeInput) {
-                      setErrors((prev) => ({ ...prev, timeInput: undefined }));
-                    }
-                  }}
-                />
-                {errors.timeInput && (
-                  <p
-                    id="schedTimeError"
-                    className="sched-error-text"
-                    role="alert"
-                  >
-                    {errors.timeInput}
-                  </p>
-                )}
               </div>
             </div>
 
-            {/* Row 3: Room / Venue * & Patawag / Notice * */}
-            <div className="sched-two-col">
-              <div className="sched-field">
-                <label htmlFor="schedRoom" className="sched-label">
-                  Room / Venue <span className="sched-required">*</span>
-                </label>
-                <input
-                  id="schedRoom"
-                  type="text"
-                  maxLength={100}
-                  className={`sched-input ${
-                    errors.roomVenue ? 'is-invalid' : ''
-                  }`}
-                  aria-invalid={Boolean(errors.roomVenue)}
-                  aria-describedby={
-                    errors.roomVenue ? 'schedRoomError' : undefined
-                  }
-                  value={roomVenue}
-                  onChange={(e) => {
-                    setRoomVenue(e.target.value);
-                    if (errors.roomVenue) {
-                      setErrors((prev) => ({ ...prev, roomVenue: undefined }));
-                    }
-                  }}
-                />
-                {errors.roomVenue && (
-                  <p
-                    id="schedRoomError"
-                    className="sched-error-text"
-                    role="alert"
-                  >
-                    {errors.roomVenue}
-                  </p>
-                )}
-              </div>
-
-              <div className="sched-field">
-                <label htmlFor="schedNotice" className="sched-label">
-                  Patawag / Notice <span className="sched-required">*</span>
-                </label>
-                <div className="sched-select-wrapper">
-                  <select
-                    id="schedNotice"
-                    className={`sched-select ${
-                      errors.noticeType ? 'is-invalid' : ''
-                    }`}
-                    aria-invalid={Boolean(errors.noticeType)}
-                    value={noticeType}
-                    onChange={(e) => {
-                      setNoticeType(e.target.value);
-                      if (errors.noticeType) {
-                        setErrors((prev) => ({
-                          ...prev,
-                          noticeType: undefined,
-                        }));
-                      }
-                    }}
-                  >
-                    {NOTICE_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={16}
-                    strokeWidth={2}
-                    className="sched-select-chevron"
-                    aria-hidden="true"
-                  />
-                </div>
-                {errors.noticeType && (
-                  <p className="sched-error-text" role="alert">
-                    {errors.noticeType}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Row 4: Lupon Member/s * */}
-            <div className="sched-field">
-              <label
-                htmlFor={
-                  showConciliationFields ? 'schedPangkat0' : 'schedMember'
-                }
-                className="sched-label"
-              >
-                Lupon Member/s <span className="sched-required">*</span>
-              </label>
-
-              {showConciliationFields ? (
-                <div className="sched-pangkat-stack">
-                  {pangkatMembers.map((memberVal, idx) => {
-                    const isDuplicate =
-                      pangkatMembers.filter((m) => m === memberVal).length > 1;
-                    return (
-                      <div key={idx} className="sched-select-wrapper">
-                        <select
-                          id={`schedPangkat${idx}`}
-                          aria-label={`Pangkat Member ${idx + 1}`}
-                          className={`sched-select ${
-                            errors.pangkatMembers && isDuplicate
-                              ? 'is-invalid'
-                              : ''
-                          }`}
-                          aria-invalid={Boolean(
-                            errors.pangkatMembers && isDuplicate
-                          )}
-                          value={memberVal}
-                          onChange={(e) =>
-                            handlePangkatChange(idx, e.target.value)
-                          }
-                        >
-                          {activeMemberPool.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={16}
-                          strokeWidth={2}
-                          className="sched-select-chevron"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="sched-select-wrapper">
-                  <select
-                    id="schedMember"
-                    className={`sched-select ${
-                      errors.luponMember ? 'is-invalid' : ''
-                    }`}
-                    aria-invalid={Boolean(errors.luponMember)}
-                    value={luponMember}
-                    onChange={(e) => {
-                      setLuponMember(e.target.value);
-                      if (errors.luponMember) {
-                        setErrors((prev) => ({
-                          ...prev,
-                          luponMember: undefined,
-                        }));
-                      }
-                    }}
-                  >
-                    {activeMemberPool.map((member) => (
-                      <option key={member} value={member}>
-                        {member}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={16}
-                    strokeWidth={2}
-                    className="sched-select-chevron"
-                    aria-hidden="true"
-                  />
-                </div>
-              )}
-
-              {(errors.pangkatMembers || errors.luponMember) && (
-                <p className="sched-error-text" role="alert">
-                  {errors.pangkatMembers || errors.luponMember}
-                </p>
-              )}
-            </div>
-
-            {/* Row 5: Mensahe SMS Preview Box */}
-            <div className="sched-sms-box">
-              <div className="sched-sms-header">
-                <MessageSquare size={14} strokeWidth={2.2} />
-                <span>Mensahe</span>
-              </div>
-
-              <div className="sched-sms-bubble">
-                <p>{smsPreviewText}</p>
-              </div>
-
-              <p className="sched-sms-note">
-                Ipapadara sa parehong partido pagkatapos kan kumpirmasyon.
-              </p>
-            </div>
-          </div>
-
-          {/* Bottom Footer Action Buttons */}
-          <div className="sched-modal-footer">
             <button
               type="button"
-              className="sched-cancel-btn"
+              className="sched-modal-close-btn"
+              aria-label="Close modal"
               disabled={isSubmitting}
               onClick={onClose}
             >
-              {language === 'en' ? msg.cancel : 'Ikansela'}
-            </button>
-
-            <button
-              type="submit"
-              className="sched-confirm-btn"
-              disabled={isSubmitting}
-            >
-              <Calendar size={15} strokeWidth={2.1} />
-              <span>
-                {isSubmitting
-                  ? msg.confirming
-                  : language === 'en'
-                    ? msg.confirm
-                    : 'Kumpirmaron an Iskedyul'}
-              </span>
+              <X size={16} strokeWidth={2.2} />
             </button>
           </div>
-        </form>
+
+          {/* Form Body */}
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="sched-modal-body">
+              {/* Row 1: KP Case * */}
+              <div className="sched-field">
+                <label htmlFor="schedKpCase" className="sched-label">
+                  KP Case <span className="sched-required">*</span>
+                </label>
+                <div className="sched-select-wrapper">
+                  <select
+                    id="schedKpCase"
+                    className={`sched-select ${
+                      errors.selectedCase ? 'is-invalid' : ''
+                    }`}
+                    aria-invalid={Boolean(errors.selectedCase)}
+                    value={selectedCase}
+                    onChange={(e) => {
+                      setSelectedCase(e.target.value);
+                      if (
+                        errors.selectedCase ||
+                        errors.dateInput ||
+                        errors.pangkatMembers
+                      ) {
+                        setErrors((prev) => ({
+                          ...prev,
+                          selectedCase: undefined,
+                          dateInput: undefined,
+                          pangkatMembers: undefined,
+                        }));
+                      }
+                    }}
+                  >
+                    {caseOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.value}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    strokeWidth={2}
+                    className="sched-select-chevron"
+                    aria-hidden="true"
+                  />
+                </div>
+                {errors.selectedCase && (
+                  <p className="sched-error-text" role="alert">
+                    {errors.selectedCase}
+                  </p>
+                )}
+              </div>
+
+              {/* Conditional Pangkat Deadline Warning Banner */}
+              {showConciliationFields && (
+                <div className="sched-pangkat-banner" role="status">
+                  <Clock
+                    size={17}
+                    strokeWidth={2}
+                    className="sched-pangkat-icon"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="sched-pangkat-title">
+                      Katapusan kan Pangkat:{' '}
+                      {activeCaseMeta?.pangkatDeadline || 'Nobyembre 18, 2026'}
+                    </p>
+                    <p className="sched-pangkat-sub">
+                      {activeCaseMeta?.daysLeftText ||
+                        '12 na aldaw na natatada • An piniling petsa dapat nasa laog kan aktibong panahon o nakarekord na ekstensyon.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Row 2: Petsa * & Oras * */}
+              <div className="sched-two-col">
+                <div className="sched-field">
+                  <label htmlFor="schedDate" className="sched-label">
+                    Petsa <span className="sched-required">*</span>
+                  </label>
+                  <input
+                    id="schedDate"
+                    type="date"
+                    min={REFERENCE_TODAY_ISO}
+                    max={
+                      showConciliationFields
+                        ? activeCaseMeta?.pangkatDeadlineISO || '2026-11-18'
+                        : undefined
+                    }
+                    className={`sched-input ${
+                      errors.dateInput ? 'is-invalid' : ''
+                    }`}
+                    aria-invalid={Boolean(errors.dateInput)}
+                    aria-describedby={
+                      errors.dateInput ? 'schedDateError' : undefined
+                    }
+                    value={dateInput}
+                    onChange={(e) => {
+                      setDateInput(e.target.value);
+                      if (errors.dateInput) {
+                        setErrors((prev) => ({ ...prev, dateInput: undefined }));
+                      }
+                    }}
+                  />
+                  {errors.dateInput && (
+                    <p
+                      id="schedDateError"
+                      className="sched-error-text"
+                      role="alert"
+                    >
+                      {errors.dateInput}
+                    </p>
+                  )}
+                </div>
+
+                <div className="sched-field">
+                  <label htmlFor="schedTime" className="sched-label">
+                    Oras <span className="sched-required">*</span>
+                  </label>
+                  <input
+                    id="schedTime"
+                    type="text"
+                    className={`sched-input ${
+                      errors.timeInput ? 'is-invalid' : ''
+                    }`}
+                    placeholder="e.g. 9:00 AM"
+                    aria-invalid={Boolean(errors.timeInput)}
+                    aria-describedby={
+                      errors.timeInput ? 'schedTimeError' : undefined
+                    }
+                    value={timeInput}
+                    onChange={(e) => {
+                      setTimeInput(e.target.value);
+                      if (errors.timeInput) {
+                        setErrors((prev) => ({ ...prev, timeInput: undefined }));
+                      }
+                    }}
+                  />
+                  {errors.timeInput && (
+                    <p
+                      id="schedTimeError"
+                      className="sched-error-text"
+                      role="alert"
+                    >
+                      {errors.timeInput}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 3: Room / Venue * & Patawag / Notice * */}
+              <div className="sched-two-col">
+                <div className="sched-field">
+                  <label htmlFor="schedRoom" className="sched-label">
+                    Room / Venue <span className="sched-required">*</span>
+                  </label>
+                  <input
+                    id="schedRoom"
+                    type="text"
+                    maxLength={100}
+                    className={`sched-input ${
+                      errors.roomVenue ? 'is-invalid' : ''
+                    }`}
+                    aria-invalid={Boolean(errors.roomVenue)}
+                    aria-describedby={
+                      errors.roomVenue ? 'schedRoomError' : undefined
+                    }
+                    value={roomVenue}
+                    onChange={(e) => {
+                      setRoomVenue(e.target.value);
+                      if (errors.roomVenue) {
+                        setErrors((prev) => ({ ...prev, roomVenue: undefined }));
+                      }
+                    }}
+                  />
+                  {errors.roomVenue && (
+                    <p
+                      id="schedRoomError"
+                      className="sched-error-text"
+                      role="alert"
+                    >
+                      {errors.roomVenue}
+                    </p>
+                  )}
+                </div>
+
+                <div className="sched-field">
+                  <label htmlFor="schedNotice" className="sched-label">
+                    Patawag / Notice <span className="sched-required">*</span>
+                  </label>
+                  <div className="sched-select-wrapper">
+                    <select
+                      id="schedNotice"
+                      className={`sched-select ${
+                        errors.noticeType ? 'is-invalid' : ''
+                      }`}
+                      aria-invalid={Boolean(errors.noticeType)}
+                      value={noticeType}
+                      onChange={(e) => {
+                        setNoticeType(e.target.value);
+                        if (errors.noticeType) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            noticeType: undefined,
+                          }));
+                        }
+                      }}
+                    >
+                      {NOTICE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={16}
+                      strokeWidth={2}
+                      className="sched-select-chevron"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  {errors.noticeType && (
+                    <p className="sched-error-text" role="alert">
+                      {errors.noticeType}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 4: Lupon Member/s * */}
+              <div className="sched-field">
+                <label
+                  htmlFor={
+                    showConciliationFields ? 'schedPangkat0' : 'schedMember'
+                  }
+                  className="sched-label"
+                >
+                  Lupon Member/s <span className="sched-required">*</span>
+                </label>
+
+                {showConciliationFields ? (
+                  <div className="sched-pangkat-stack">
+                    {pangkatMembers.map((memberVal, idx) => {
+                      const isDuplicate =
+                        pangkatMembers.filter((m) => m === memberVal).length > 1;
+                      return (
+                        <div key={idx} className="sched-select-wrapper">
+                          <select
+                            id={`schedPangkat${idx}`}
+                            aria-label={`Pangkat Member ${idx + 1}`}
+                            className={`sched-select ${
+                              errors.pangkatMembers && isDuplicate
+                                ? 'is-invalid'
+                                : ''
+                            }`}
+                            aria-invalid={Boolean(
+                              errors.pangkatMembers && isDuplicate
+                            )}
+                            value={memberVal}
+                            onChange={(e) =>
+                              handlePangkatChange(idx, e.target.value)
+                            }
+                          >
+                            {activeMemberPool.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            size={16}
+                            strokeWidth={2}
+                            className="sched-select-chevron"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="sched-select-wrapper">
+                    <select
+                      id="schedMember"
+                      className={`sched-select ${
+                        errors.luponMember ? 'is-invalid' : ''
+                      }`}
+                      aria-invalid={Boolean(errors.luponMember)}
+                      value={luponMember}
+                      onChange={(e) => {
+                        setLuponMember(e.target.value);
+                        if (errors.luponMember) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            luponMember: undefined,
+                          }));
+                        }
+                      }}
+                    >
+                      {activeMemberPool.map((member) => (
+                        <option key={member} value={member}>
+                          {member}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={16}
+                      strokeWidth={2}
+                      className="sched-select-chevron"
+                      aria-hidden="true"
+                    />
+                  </div>
+                )}
+
+                {(errors.pangkatMembers || errors.luponMember) && (
+                  <p className="sched-error-text" role="alert">
+                    {errors.pangkatMembers || errors.luponMember}
+                  </p>
+                )}
+              </div>
+
+              {/* Row 5: Mensahe SMS Preview Box */}
+              <div className="sched-sms-box">
+                <div className="sched-sms-header">
+                  <MessageSquare size={14} strokeWidth={2.2} />
+                  <span>Mensahe</span>
+                </div>
+
+                <div className="sched-sms-bubble">
+                  <p>{smsPreviewText}</p>
+                </div>
+
+                <p className="sched-sms-note">
+                  Ipapadara sa parehong partido pagkatapos kan kumpirmasyon.
+                </p>
+              </div>
+            </div>
+
+            {/* Bottom Footer Action Buttons */}
+            <div className="sched-modal-footer">
+              <button
+                type="button"
+                className="sched-cancel-btn"
+                disabled={isSubmitting}
+                onClick={onClose}
+              >
+                {msg.cancel}
+              </button>
+
+              <button
+                type="submit"
+                className="sched-confirm-btn"
+                disabled={isSubmitting}
+              >
+                <Calendar size={15} strokeWidth={2.1} />
+                <span>{isSubmitting ? msg.confirming : msg.confirm}</span>
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+
+      <ConfirmModal
+        isOpen={confirmDialog.isOpen}
+        onClose={() =>
+          setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
+        }
+        onConfirm={confirmDialog.onConfirm}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmLabel={confirmDialog.confirmLabel}
+        cancelLabel={msg.cancel}
+        variant={confirmDialog.variant}
+      />
+    </>
   );
 }
 

@@ -5,7 +5,6 @@ import {
   ArrowRight,
   ShieldCheck,
   ChevronDown,
-  HelpCircle,
 } from 'lucide-react';
 import ComplaintStepper from '../components/ComplaintStepper';
 import { DEMO_TODAY_DATE } from '../data/demoConfig';
@@ -123,7 +122,10 @@ function FileComplaintStep3({ language = 'bikol' }) {
     caseType: CASE_TYPES.includes(savedIncident?.caseType)
       ? savedIncident.caseType
       : 'Utang',
-    incidentDate: savedIncident?.incidentDate || '',
+    incidentDate: savedIncident?.incidentDate
+      ? parseIncidentDateToISO(savedIncident.incidentDate) ||
+        savedIncident.incidentDate
+      : '',
     location: savedIncident?.location || '',
     narrative: savedIncident?.narrative || '',
     desiredResolution: savedIncident?.desiredResolution || '',
@@ -390,12 +392,12 @@ function FileComplaintStep3({ language = 'bikol' }) {
                 <input
                   id="incidentDate"
                   name="incidentDate"
-                  type="text"
-                  maxLength={25}
+                  type="date"
+                  min="2000-01-01"
+                  max={REFERENCE_TODAY_ISO}
                   className={`form-input ${
                     errors.incidentDate ? 'is-invalid' : ''
                   }`}
-                  placeholder={t.incidentDatePlaceholder}
                   aria-invalid={Boolean(errors.incidentDate)}
                   aria-describedby={
                     errors.incidentDate ? 'step3DateError' : undefined
@@ -454,12 +456,6 @@ function FileComplaintStep3({ language = 'bikol' }) {
                 <span>
                   {t.narrativeLabel} <span className="required-star">*</span>
                 </span>
-                <HelpCircle
-                  size={14}
-                  strokeWidth={2}
-                  className="label-help-icon"
-                  aria-hidden="true"
-                />
               </label>
               <textarea
                 id="narrative"
@@ -502,12 +498,6 @@ function FileComplaintStep3({ language = 'bikol' }) {
                 <span>
                   {t.resolutionLabel} <span className="required-star">*</span>
                 </span>
-                <HelpCircle
-                  size={14}
-                  strokeWidth={2}
-                  className="label-help-icon"
-                  aria-hidden="true"
-                />
               </label>
               <textarea
                 id="desiredResolution"

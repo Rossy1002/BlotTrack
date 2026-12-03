@@ -19,7 +19,7 @@ function normalizePhSubscriberNumber(rawValue) {
 function LuponLogin({ language = 'bikol' }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { currentUser, loginStaff } = useBlotTrack();
+  const { currentUser, loginStaff, showToast } = useBlotTrack();
 
   if (currentUser) {
     return <Navigate to="/lupon-dashboard" replace />;
@@ -60,6 +60,11 @@ function LuponLogin({ language = 'bikol' }) {
         'Maglagay nin tamang 10-digit PH mobile number pagkatapos kan +63 (e.g. 917 123 4567).',
       pinRequired: 'Kinakaipuhan an 4-digit security PIN.',
       pinInvalid: 'An security PIN dapat eksaktong 4 na numero.',
+      toastCautionTitle: 'Suri-on an Impormasyon',
+      toastAuthErrorTitle: 'Dai Nakalaog sa Account',
+      toastSuccessTitle: 'Matrayumpong Nakalaog',
+      toastSuccessMessage: (brgy) =>
+        `Maligayang pagbabalik sa Brgy. ${brgy} Lupon Workspace.`,
     },
     en: {
       eyebrow: 'LUPON PORTAL',
@@ -83,6 +88,11 @@ function LuponLogin({ language = 'bikol' }) {
         'Enter a valid 10-digit PH mobile number after +63 (e.g. 917 123 4567).',
       pinRequired: '4-digit security PIN is required.',
       pinInvalid: 'Security PIN must be exactly 4 numeric digits.',
+      toastCautionTitle: 'Check Login Details',
+      toastAuthErrorTitle: 'Sign-In Failed',
+      toastSuccessTitle: 'Signed In',
+      toastSuccessMessage: (brgy) =>
+        `Welcome back to the Brgy. ${brgy} Lupon Workspace.`,
     },
   };
 
@@ -127,6 +137,15 @@ function LuponLogin({ language = 'bikol' }) {
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      const firstError =
+        validationErrors.barangay ||
+        validationErrors.mobileNumber ||
+        validationErrors.pin;
+      showToast({
+        variant: 'caution',
+        title: t.toastCautionTitle,
+        message: firstError,
+      });
       return;
     }
 
@@ -146,9 +165,20 @@ function LuponLogin({ language = 'bikol' }) {
 
     if (!result.ok) {
       setAuthError(result.error);
+      showToast({
+        variant: 'error',
+        title: t.toastAuthErrorTitle,
+        message: result.error,
+      });
       setIsSubmitting(false);
       return;
     }
+
+    showToast({
+      variant: 'success',
+      title: t.toastSuccessTitle,
+      message: t.toastSuccessMessage(barangay),
+    });
 
     const destination = location.state?.from?.pathname || '/lupon-dashboard';
     navigate(destination, { replace: true });

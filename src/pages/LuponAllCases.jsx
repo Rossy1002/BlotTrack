@@ -15,6 +15,57 @@ import NewCaseModal from '../components/NewCaseModal';
 import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponAllCases.css';
 
+const CIVIL_INCIDENT_TYPES = new Set([
+  'collection sum of money',
+  'property boundary dispute',
+  'breach of contract',
+  'utang',
+  'hangganan nin daga',
+]);
+
+const CRIMINAL_INCIDENT_TYPES = new Set([
+  'unjust vexation',
+  'noise / nuisance',
+  'slight physical injuries',
+  'malicious mischief',
+  'away-kapitbahay',
+  'paninirang-puri',
+  'nawawarang gamit',
+  'shoplifting',
+  'aksidente o pagkaraot nin property',
+]);
+
+function resolveNatureCategory(caseRecord) {
+  if (
+    caseRecord?.caseNatureCategory === 'Civil' ||
+    caseRecord?.caseNatureCategory === 'Criminal'
+  ) {
+    return caseRecord.caseNatureCategory;
+  }
+
+  const incident = (caseRecord?.incidentType || '').trim().toLowerCase();
+  if (CIVIL_INCIDENT_TYPES.has(incident)) return 'Civil';
+  if (CRIMINAL_INCIDENT_TYPES.has(incident)) return 'Criminal';
+
+  const narrative = (caseRecord?.incidentNarrative || '').trim().toLowerCase();
+  if (narrative.startsWith('civil')) return 'Civil';
+  if (narrative.startsWith('criminal')) return 'Criminal';
+
+  return 'Civil';
+}
+
+function resolveActionTakenKey(caseRecord) {
+  if (caseRecord?.caseStatus === 'Conciliation') return 'conciliation';
+  if (caseRecord?.caseStatus === 'Active_Mediation') return 'mediation';
+  if (
+    caseRecord?.validationStatus === 'Pending' ||
+    caseRecord?.caseStatus === 'Pending'
+  ) {
+    return 'pending';
+  }
+  return 'pending';
+}
+
 function formatSubmittedLabel(isoString) {
   if (!isoString) return 'November 3, 2026';
   if (isoString.startsWith('2026-11-03')) {
@@ -78,6 +129,7 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [natureFilter, setNatureFilter] = useState('all');
+  const [actionFilter, setActionFilter] = useState('all');
   const [isNewCaseOpen, setIsNewCaseOpen] = useState(false);
 
   const brgyCases = useMemo(() => {
@@ -93,6 +145,8 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
           c.attentionBadge === 'For certification';
         const isPriority =
           c.validationStatus === 'Pending' || Boolean(c.attentionLabel);
+        const natureCategory = resolveNatureCategory(c);
+        const actionTakenKey = resolveActionTakenKey(c);
 
         let targetLabel = c.attentionBadge || 'In Mediation';
         let targetTone = 'green';
@@ -124,6 +178,8 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
           type: isBlotterOnly ? 'BLOTTER' : 'KP CASE',
           typeKey: isBlotterOnly ? 'blotter' : 'kp',
           nature: c.incidentType || 'General Complaint',
+          natureCategory,
+          actionTakenKey,
           isWeekend: isWeekendDate(c.dateFiled),
           isPriority,
           submitted: formatSubmittedLabel(c.dateFiled),
@@ -137,36 +193,106 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
 
   const priorityCount = brgyCases.filter((c) => c.isPriority).length;
 
-  const availableNatures = useMemo(() => {
-    return Array.from(new Set(brgyCases.map((c) => c.nature))).sort();
-  }, [brgyCases]);
+  // Base cases matching the current search query (used to compute live filter counts)
+  const searchMatchedCases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return brgyCases;
 
-  const tabs = [
-    { key: 'all', label: 'Lahat', count: brgyCases.length },
-    { key: 'blotter', label: 'Blotter' },
-    { key: 'kp', label: 'KP Cases' },
-    { key: 'priority', label: 'Priority' },
-  ];
-
-  const filteredCases = useMemo(() => {
     return brgyCases.filter((item) => {
+      const matchesId = item.id.toLowerCase().includes(q);
+      const matchesParties = item.parties.toLowerCase().includes(q);
+      const matchesNature = item.nature.toLowerCase().includes(q);
+      const matchesNatureCategory = item.natureCategory
+        .toLowerCase()
+        .includes(q);
+      const matchesAction = item.actionTakenKey.toLowerCase().includes(q);
+      return (
+        matchesId ||
+        matchesParties ||
+        matchesNature ||
+        matchesNatureCategory ||
+        matchesAction
+      );
+    });
+  }, [brgyCases, searchQuery]);
+
+  // Cases matching search + Nature + Action Taken (used for Tab counts)
+  const attributeFilteredCases = useMemo(() => {
+    return searchMatchedCases.filter((item) => {
+      if (natureFilter !== 'all' && item.natureCategory !== natureFilter) {
+        return false;
+      }
+      if (actionFilter !== 'all' && item.actionTakenKey !== actionFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [searchMatchedCases, natureFilter, actionFilter]);
+
+  // Live counts for Tabs (Lahat, Blotter, KP Cases, Priority)
+  const tabCounts = useMemo(() => {
+    return {
+      all: attributeFilteredCases.length,
+      blotter: attributeFilteredCases.filter((c) => c.typeKey === 'blotter')
+        .length,
+      kp: attributeFilteredCases.filter((c) => c.typeKey === 'kp').length,
+      priority: attributeFilteredCases.filter((c) => c.isPriority).length,
+    };
+  }, [attributeFilteredCases]);
+
+  // Live counts for Nature dropdown (Civil, Criminal) respecting active tab, search & action filter
+  const natureCounts = useMemo(() => {
+    const scope = searchMatchedCases.filter((item) => {
       if (activeTab === 'blotter' && item.typeKey !== 'blotter') return false;
       if (activeTab === 'kp' && item.typeKey !== 'kp') return false;
       if (activeTab === 'priority' && !item.isPriority) return false;
-
-      if (natureFilter !== 'all' && item.nature !== natureFilter) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesId = item.id.toLowerCase().includes(q);
-        const matchesParties = item.parties.toLowerCase().includes(q);
-        const matchesNature = item.nature.toLowerCase().includes(q);
-        if (!matchesId && !matchesParties && !matchesNature) return false;
+      if (actionFilter !== 'all' && item.actionTakenKey !== actionFilter) {
+        return false;
       }
-
       return true;
     });
-  }, [brgyCases, activeTab, natureFilter, searchQuery]);
+
+    return {
+      Civil: scope.filter((c) => c.natureCategory === 'Civil').length,
+      Criminal: scope.filter((c) => c.natureCategory === 'Criminal').length,
+    };
+  }, [searchMatchedCases, activeTab, actionFilter]);
+
+  // Live counts for Action Taken dropdown (Conciliation, Mediation, Pending)
+  const actionCounts = useMemo(() => {
+    const scope = searchMatchedCases.filter((item) => {
+      if (activeTab === 'blotter' && item.typeKey !== 'blotter') return false;
+      if (activeTab === 'kp' && item.typeKey !== 'kp') return false;
+      if (activeTab === 'priority' && !item.isPriority) return false;
+      if (natureFilter !== 'all' && item.natureCategory !== natureFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    return {
+      conciliation: scope.filter((c) => c.actionTakenKey === 'conciliation')
+        .length,
+      mediation: scope.filter((c) => c.actionTakenKey === 'mediation').length,
+      pending: scope.filter((c) => c.actionTakenKey === 'pending').length,
+    };
+  }, [searchMatchedCases, activeTab, natureFilter]);
+
+  const tabs = [
+    { key: 'all', label: 'Lahat', count: tabCounts.all },
+    { key: 'blotter', label: 'Blotter', count: tabCounts.blotter },
+    { key: 'kp', label: 'KP Cases', count: tabCounts.kp },
+    { key: 'priority', label: 'Priority', count: tabCounts.priority },
+  ];
+
+  const filteredCases = useMemo(() => {
+    return attributeFilteredCases.filter((item) => {
+      if (activeTab === 'blotter' && item.typeKey !== 'blotter') return false;
+      if (activeTab === 'kp' && item.typeKey !== 'kp') return false;
+      if (activeTab === 'priority' && !item.isPriority) return false;
+      return true;
+    });
+  }, [attributeFilteredCases, activeTab]);
 
   const nextPreviewCaseNumber = `2026-011-${String(cases.length + 1).padStart(
     3,
@@ -177,15 +303,22 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
     const parts = (newRecord.parties || '').split(/\s+vs\.?\s+/i);
     const complainantName = parts[0]?.trim() || 'Walk-In Complainant';
     const respondentName = parts[1]?.trim() || 'Walk-In Respondent';
+    const isBlotter = newRecord.recordType === 'Blotter';
 
     submitComplaint({
       barangayName: barangay,
       filingSource: 'Walk_In',
-      reportType: 'kp',
+      reportType: isBlotter ? 'blotter' : 'kp',
+      validationStatus: 'Validated',
+      caseStatus: isBlotter ? 'Blotter_Recorded' : 'Active_Mediation',
+      attentionBadge: isBlotter ? 'For certification' : 'In Mediation',
       incidentType: newRecord.nature,
+      caseNatureCategory: newRecord.caseNatureCategory,
       purokZone: 'Zone 1',
       incidentNarrative: `${newRecord.caseNatureCategory} complaint (${newRecord.nature}) encoded at Barangay ${barangay} Lupon Office.`,
-      reliefSought: 'Amicable settlement before the Lupon.',
+      reliefSought: isBlotter
+        ? 'Recorded for barangay blotter documentation.'
+        : 'Amicable settlement before the Lupon.',
       complainants: [
         {
           partyId: Date.now() + 1,
@@ -226,6 +359,8 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
       return <FileCheck2 size={13} strokeWidth={2} />;
     return <Clock size={13} strokeWidth={2} />;
   };
+
+  const trimmedSearch = searchQuery.trim();
 
   return (
     <LuponLayout language={language} onLanguageChange={onLanguageChange}>
@@ -291,7 +426,7 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
 
         {/* Main Table Card */}
         <section className="cases-card" aria-label="Cases table">
-          {/* Tabs + Search / Nature Filter Bar */}
+          {/* Tabs + Search / Nature / Action Taken Filter Bar */}
           <div className="cases-toolbar">
             <div className="cases-tabs" role="tablist">
               {tabs.map((tab) => {
@@ -329,8 +464,18 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {trimmedSearch && (
+                  <span
+                    className="cases-search-count-pill"
+                    aria-live="polite"
+                  >
+                    {filteredCases.length}{' '}
+                    {filteredCases.length === 1 ? 'case' : 'cases'}
+                  </span>
+                )}
               </div>
 
+              {/* Nature Sort / Filter (Civil / Criminal with live counts) */}
               <div className="cases-nature-wrapper">
                 <select
                   aria-label="Filter by nature"
@@ -338,12 +483,46 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
                   value={natureFilter}
                   onChange={(e) => setNatureFilter(e.target.value)}
                 >
-                  <option value="all">Nature</option>
-                  {availableNatures.map((nat) => (
-                    <option key={nat} value={nat}>
-                      {nat}
-                    </option>
-                  ))}
+                  <option value="all">
+                    Nature ({natureCounts.Civil + natureCounts.Criminal})
+                  </option>
+                  <option value="Civil">Civil ({natureCounts.Civil})</option>
+                  <option value="Criminal">
+                    Criminal ({natureCounts.Criminal})
+                  </option>
+                </select>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={2}
+                  className="cases-nature-chevron"
+                  aria-hidden="true"
+                />
+              </div>
+
+              {/* Action Taken Sort / Filter (Conciliation / Mediation / Pending with live counts) */}
+              <div className="cases-nature-wrapper">
+                <select
+                  aria-label="Filter by action taken"
+                  className="cases-nature-select"
+                  value={actionFilter}
+                  onChange={(e) => setActionFilter(e.target.value)}
+                >
+                  <option value="all">
+                    Action Taken (
+                    {actionCounts.conciliation +
+                      actionCounts.mediation +
+                      actionCounts.pending}
+                    )
+                  </option>
+                  <option value="conciliation">
+                    Conciliation ({actionCounts.conciliation})
+                  </option>
+                  <option value="mediation">
+                    Mediation ({actionCounts.mediation})
+                  </option>
+                  <option value="pending">
+                    Pending ({actionCounts.pending})
+                  </option>
                 </select>
                 <ChevronDown
                   size={14}
@@ -357,7 +536,7 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
 
           {/* Column Header Row */}
           <div className="cases-table-head">
-            <span>CASE &amp; PARTIES</span>
+            <span>CASE & PARTIES</span>
             <span>TYPE</span>
             <span>SUBMITTED</span>
             <span>TARGET</span>
@@ -454,7 +633,15 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
           {/* Pagination Footer */}
           <div className="cases-pagination-bar">
             <span className="cases-showing-text">
-              Showing 1–{filteredCases.length} of {brgyCases.length} cases
+              {trimmedSearch
+                ? `Found ${filteredCases.length} ${
+                    filteredCases.length === 1 ? 'case' : 'cases'
+                  } matching "${trimmedSearch}" (of ${brgyCases.length} total)`
+                : `Showing ${filteredCases.length === 0 ? 0 : 1}–${
+                    filteredCases.length
+                  } of ${attributeFilteredCases.length} filtered cases (${
+                    brgyCases.length
+                  } total)`}
             </span>
 
             <div className="cases-page-controls">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './ChangePasswordModal.css';
 
 const VALIDATION_TEXT = {
@@ -14,6 +15,9 @@ const VALIDATION_TEXT = {
     confirmMismatch: 'Dai magkapareho an New Password asin Confirm Password.',
     updating: 'Ina-update...',
     update: 'I-update',
+    toastCautionTitle: 'Suri-on an Password',
+    toastSuccessTitle: 'Na-update na an Password',
+    toastSuccessMessage: 'Matrayumpong nabago an saimong password.',
   },
   en: {
     currentRequired: 'Current Password is required.',
@@ -26,6 +30,9 @@ const VALIDATION_TEXT = {
     confirmMismatch: 'New Password and Confirm Password do not match.',
     updating: 'Updating...',
     update: 'Update',
+    toastCautionTitle: 'Check Password Fields',
+    toastSuccessTitle: 'Password Updated',
+    toastSuccessMessage: 'Your account password has been changed successfully.',
   },
 };
 
@@ -35,6 +42,7 @@ function ChangePasswordModal({
   onUpdatePassword,
   language = 'bikol',
 }) {
+  const { showToast } = useBlotTrack();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -97,6 +105,15 @@ function ChangePasswordModal({
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      const firstError =
+        validationErrors.currentPassword ||
+        validationErrors.newPassword ||
+        validationErrors.confirmPassword;
+      showToast({
+        variant: 'caution',
+        title: msg.toastCautionTitle,
+        message: firstError,
+      });
       return;
     }
 
@@ -110,6 +127,12 @@ function ChangePasswordModal({
         confirmPassword,
       });
     }
+
+    showToast({
+      variant: 'success',
+      title: msg.toastSuccessTitle,
+      message: msg.toastSuccessMessage,
+    });
 
     setCurrentPassword('');
     setNewPassword('');

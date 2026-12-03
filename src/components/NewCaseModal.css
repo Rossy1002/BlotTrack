@@ -308,3 +308,66 @@
   opacity: 0.65;
   cursor: not-allowed;
 }
+
+/* Blotter / KP Case button group above Case Number */
+.new-case-record-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+
+.new-case-record-btn {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.8125rem;
+}
+
+/* Align Date Filed bottom-aligned with Case Number in the first row */
+.new-case-date-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* Label + Auto-detected / Back-to-list helper row */
+.new-case-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.new-case-auto-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #1e40af;
+  background: #dbeafe;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+}
+
+.new-case-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+}
+
+.new-case-link-btn:hover {
+  text-decoration: underline;
+}
+
+/* Side-by-side Civil / Criminal buttons inside the 2nd column */
+.new-case-nature-inline {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.new-case-nature-btn:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
