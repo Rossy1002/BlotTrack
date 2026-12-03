@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import ComplaintStepper from '../components/ComplaintStepper';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './FileComplaintStep6.css';
 
 const ALLOWED_REPORT_TYPES = ['blotter', 'kp'];
@@ -9,6 +10,7 @@ const ALLOWED_REPORT_TYPES = ['blotter', 'kp'];
 function FileComplaintStep6({ language = 'bikol' }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { submitComplaint } = useBlotTrack();
   const state = location.state || {};
   const hasWizardState = Boolean(location.state);
 
@@ -87,10 +89,10 @@ function FileComplaintStep6({ language = 'bikol' }) {
     if (inc && (inc.caseType || inc.incidentDate)) {
       return [
         inc.caseType || 'Missing item',
-        inc.incidentDate || 'May 23, 2025',
+        inc.incidentDate || 'November 1, 2026',
       ].join(' • ');
     }
-    return 'Missing item • May 23, 2025';
+    return 'Missing item • November 1, 2026';
   })();
 
   const respondentSummary = (() => {
@@ -114,7 +116,7 @@ function FileComplaintStep6({ language = 'bikol' }) {
         return `${files.length} ${files.length === 1 ? 'file' : 'files'} securely attached`;
       }
     }
-    return '2 files securely attached';
+    return t.noEvidence;
   })();
 
   const summaryRows = [
@@ -152,20 +154,18 @@ function FileComplaintStep6({ language = 'bikol' }) {
       nextErrors.confirm = t.confirmRequired;
     }
 
-    if (hasWizardState) {
-      const hasValidType = ALLOWED_REPORT_TYPES.includes(state.reportType);
-      const hasComplainant =
-        Boolean(state.complainantInfo?.fullName?.trim()) &&
-        Boolean(state.complainantInfo?.mobileNumber?.trim());
-      const hasIncident =
-        Boolean(state.incidentData?.caseType) &&
-        Boolean(state.incidentData?.incidentDate?.trim()) &&
-        Boolean(state.incidentData?.location?.trim()) &&
-        Boolean(state.incidentData?.narrative?.trim());
+    const hasValidType = ALLOWED_REPORT_TYPES.includes(state.reportType);
+    const hasComplainant =
+      Boolean(state.complainantInfo?.fullName?.trim()) &&
+      Boolean(state.complainantInfo?.mobileNumber?.trim());
+    const hasIncident =
+      Boolean(state.incidentData?.caseType) &&
+      Boolean(state.incidentData?.incidentDate?.trim()) &&
+      Boolean(state.incidentData?.location?.trim()) &&
+      Boolean(state.incidentData?.narrative?.trim());
 
-      if (!hasValidType || !hasComplainant || !hasIncident) {
-        nextErrors.wizard = t.incompleteWizard;
-      }
+    if (!hasValidType || !hasComplainant || !hasIncident) {
+      nextErrors.wizard = t.incompleteWizard;
     }
 
     return nextErrors;
@@ -183,7 +183,61 @@ function FileComplaintStep6({ language = 'bikol' }) {
 
     setErrors({});
     setIsSubmitting(true);
-    navigate('/file-complaint/submitted', { state });
+
+    const brgyName = state.complainantInfo?.barangay || 'Abella';
+    const purokZone = state.complainantInfo?.purokZone || 'Zone 1';
+    const respName = state.respondentData?.name?.trim() || 'Unknown / Unidentified';
+    const respBrgy = state.respondentData?.barangay || brgyName;
+    const respZone = state.respondentData?.purokZone || purokZone;
+
+    const mappedEvidence = Array.isArray(state.evidenceFiles)
+      ? state.evidenceFiles.map((file, index) => ({
+          evidenceId: Date.now() + index + 10,
+          fileName: file.name,
+          storagePath: `/private/evidence/${brgyName.toLowerCase()}/${file.name}`,
+          fileType: file.name.toLowerCase().endsWith('.pdf')
+            ? 'application/pdf'
+            : 'image/jpeg',
+          uploadedAt: '2026-11-03T08:30:00',
+        }))
+      : [];
+
+    const createdCase = submitComplaint({
+      barangayName: brgyName,
+      filingSource: 'Online',
+      reportType: state.reportType,
+      incidentType: state.incidentData.caseType,
+      purokZone,
+      incidentDatetime: `${state.incidentData.incidentDate} (${state.incidentData.location})`,
+      incidentNarrative: state.incidentData.narrative.trim(),
+      reliefSought:
+        state.incidentData.desiredResolution?.trim() ||
+        'Amicable settlement before the Lupon.',
+      complainants: [
+        {
+          partyId: Date.now() + 1,
+          fullName: state.complainantInfo.fullName.trim(),
+          mobileNumber: state.complainantInfo.mobileNumber.trim(),
+          address: `${purokZone}, Brgy. ${brgyName}, Naga City`,
+        },
+      ],
+      respondents: [
+        {
+          partyId: Date.now() + 2,
+          fullName: respName,
+          mobileNumber: state.respondentData?.mobileNumber?.trim() || 'N/A',
+          address: `${respZone}, Brgy. ${respBrgy}, Naga City`,
+        },
+      ],
+      evidence: mappedEvidence,
+    });
+
+    navigate('/file-complaint/submitted', {
+      state: {
+        ...state,
+        caseNumber: createdCase.caseNumber,
+      },
+    });
   };
 
   return (

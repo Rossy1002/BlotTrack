@@ -1,29 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Calendar, X, ChevronDown, MessageSquare, Clock } from 'lucide-react';
+import { DEMO_TODAY_DATE } from '../data/demoConfig';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './ScheduleHearingModal.css';
-
-const KP_CASE_OPTIONS = [
-  {
-    value: '2026-010-028 • Jai Santos vs. Ben Dela Peña',
-    isConciliation: true,
-    pangkatDeadline: 'Nobyembre 18, 2026',
-    pangkatDeadlineISO: '2026-11-18',
-    daysLeftText:
-      '12 na aldaw na natatada • An piniling petsa dapat nasa laog kan aktibong panahon o nakarekord na ekstensyon.',
-  },
-  {
-    value: '2026-011-048 • Noel Garcia vs. Allan Sy',
-    isConciliation: false,
-  },
-  {
-    value: '2026-010-029 • Rosa Mendoza vs. Carlo Reyes',
-    isConciliation: false,
-  },
-  {
-    value: '2026-010-030 • Liza Ramos vs. Elena Cruz',
-    isConciliation: false,
-  },
-];
 
 const NOTICE_OPTIONS = [
   '1st Patawag',
@@ -33,19 +12,7 @@ const NOTICE_OPTIONS = [
   'Notice of Arbitration',
 ];
 
-const PANGKAT_MEMBER_POOL = [
-  'Ramon Luna',
-  'Lisa Ram',
-  'Joner Lita',
-  'Hon. Ramon Luna',
-  'Anita Flores',
-  'Mae Rayos',
-  'Janie Lupo',
-  'Nestor Diaz',
-  'Benjamin Torres',
-];
-
-const REFERENCE_TODAY_ISO = '2026-11-03';
+const REFERENCE_TODAY_ISO = DEMO_TODAY_DATE;
 
 const MONTH_INDEX_MAP = {
   january: 0,
@@ -78,7 +45,6 @@ function parseHearingDateToISO(rawDate) {
   const trimmed = rawDate.trim();
   if (!trimmed) return null;
 
-  // Match YYYY-MM-DD
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (isoMatch) {
     const y = Number(isoMatch[1]);
@@ -95,7 +61,6 @@ function parseHearingDateToISO(rawDate) {
     return null;
   }
 
-  // Match MM/DD/YYYY
   const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
   if (slashMatch) {
     const m = Number(slashMatch[1]) - 1;
@@ -112,7 +77,6 @@ function parseHearingDateToISO(rawDate) {
     return null;
   }
 
-  // Match "Month DD, YYYY" (e.g., "Nobyembre 11, 2026" or "November 11, 2026")
   const wordMatch = /^([a-zA-ZñÑ]+)\s+(\d{1,2}),?\s+(\d{4})$/.exec(trimmed);
   if (wordMatch) {
     const monthIdx = MONTH_INDEX_MAP[wordMatch[1].toLowerCase()];
@@ -137,7 +101,6 @@ function parseHearingTimeMinutes(rawTime) {
   const trimmed = rawTime.trim();
   if (!trimmed) return null;
 
-  // Match 12-hour format: e.g. "9:00 AM", "1:30 PM", "10:15am"
   const ampmMatch = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(trimmed);
   if (ampmMatch) {
     let hours = Number(ampmMatch[1]);
@@ -149,13 +112,18 @@ function parseHearingTimeMinutes(rawTime) {
     return hours * 60 + mins;
   }
 
-  // Match 24-hour format: e.g. "09:00", "14:30"
   const milMatch = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
   if (milMatch) {
     return Number(milMatch[1]) * 60 + Number(milMatch[2]);
   }
 
   return null;
+}
+
+function minutesTo24Hour(totalMinutes) {
+  const h = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+  const m = String(totalMinutes % 60).padStart(2, '0');
+  return `${h}:${m}`;
 }
 
 const VALIDATION_TEXT = {
@@ -213,29 +181,57 @@ function ScheduleHearingModal({
   initialHearing = null,
   language = 'bikol',
 }) {
+  const { currentUser, cases, users } = useBlotTrack();
   const isReschedule = Boolean(initialHearing);
   const msg = VALIDATION_TEXT[language === 'en' ? 'en' : 'bikol'];
 
-  const defaultCaseOption = initialHearing
-    ? KP_CASE_OPTIONS.find((opt) =>
-        opt.value.startsWith(initialHearing.id)
-      )?.value ||
-      `${initialHearing.id} • ${initialHearing.parties.replace(/\s+/g, ' ')}`
-    : '2026-011-048 • Noel Garcia vs. Allan Sy';
+  const activeBarangay = currentUser?.barangayName || 'Abella';
 
-  const [selectedCase, setSelectedCase] = useState(defaultCaseOption);
+  const caseOptions = useMemo(() => {
+    return cases
+      .filter(
+        (c) =>
+          !c.isArchived &&
+          c.barangayName.toLowerCase() === activeBarangay.toLowerCase()
+      )
+      .map((c) => {
+        const cName = c.complainants?.[0]?.fullName || 'Complainant';
+        const rName = c.respondents?.[0]?.fullName || 'Respondent';
+        return {
+          caseId: c.caseId,
+          caseNumber: c.caseNumber,
+          parties: `${cName} vs. ${rName}`,
+          nature: c.incidentType,
+          value: `${c.caseNumber} • ${cName} vs. ${rName}`,
+          isConciliation: c.caseStatus === 'Conciliation',
+          pangkatDeadline: 'Nobyembre 18, 2026',
+          pangkatDeadlineISO: '2026-11-18',
+          daysLeftText:
+            '12 na aldaw na natatada • An piniling petsa dapat nasa laog kan aktibong panahon o nakarekord na ekstensyon.',
+        };
+      });
+  }, [cases, activeBarangay]);
+
+  const activeMemberPool = useMemo(() => {
+    const names = users
+      .filter(
+        (u) =>
+          u.barangayName.toLowerCase() === activeBarangay.toLowerCase() &&
+          u.accountStatus === 'Active'
+      )
+      .map((u) => u.fullName);
+    return names.length > 0
+      ? names
+      : ['Hon. Ramon Luna', 'Anita Flores', 'Nestor Diaz', 'Benjamin Torres'];
+  }, [users, activeBarangay]);
+
+  const [selectedCase, setSelectedCase] = useState('');
   const [dateInput, setDateInput] = useState('');
   const [timeInput, setTimeInput] = useState('');
   const [roomVenue, setRoomVenue] = useState('Lupon Office');
-  const [noticeType, setNoticeType] = useState(
-    isReschedule ? '2nd Patawag' : '1st Patawag'
-  );
-  const [luponMember, setLuponMember] = useState('Hon. Ramon Luna');
-  const [pangkatMembers, setPangkatMembers] = useState([
-    'Ramon Luna',
-    'Lisa Ram',
-    'Joner Lita',
-  ]);
+  const [noticeType, setNoticeType] = useState('1st Patawag');
+  const [luponMember, setLuponMember] = useState('');
+  const [pangkatMembers, setPangkatMembers] = useState(['', '', '']);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -244,9 +240,16 @@ function ScheduleHearingModal({
     setErrors({});
     setIsSubmitting(false);
 
+    const fallbackMember = activeMemberPool[0] || 'Hon. Ramon Luna';
+    const threePool = [
+      activeMemberPool[0] || 'Hon. Ramon Luna',
+      activeMemberPool[1] || activeMemberPool[0] || 'Anita Flores',
+      activeMemberPool[2] || activeMemberPool[0] || 'Nestor Diaz',
+    ];
+
     if (initialHearing) {
-      const matched = KP_CASE_OPTIONS.find((opt) =>
-        opt.value.startsWith(initialHearing.id)
+      const matched = caseOptions.find(
+        (opt) => opt.caseNumber === initialHearing.id
       );
       setSelectedCase(
         matched
@@ -257,16 +260,18 @@ function ScheduleHearingModal({
       setDateInput('');
       setTimeInput('');
       setRoomVenue(initialHearing.room || 'Lupon Office');
-      setPangkatMembers(['Ramon Luna', 'Lisa Ram', 'Joner Lita']);
+      setLuponMember(fallbackMember);
+      setPangkatMembers(threePool);
     } else {
-      setSelectedCase('2026-011-048 • Noel Garcia vs. Allan Sy');
+      setSelectedCase(caseOptions[0]?.value || '');
       setNoticeType('1st Patawag');
       setDateInput('');
       setTimeInput('');
       setRoomVenue('Lupon Office');
-      setLuponMember('Hon. Ramon Luna');
+      setLuponMember(fallbackMember);
+      setPangkatMembers(threePool);
     }
-  }, [isOpen, initialHearing]);
+  }, [isOpen, initialHearing, caseOptions, activeMemberPool]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -279,11 +284,10 @@ function ScheduleHearingModal({
 
   if (!isOpen) return null;
 
-  const activeCaseMeta = KP_CASE_OPTIONS.find(
-    (opt) => opt.value === selectedCase
-  );
+  const activeCaseMeta = caseOptions.find((opt) => opt.value === selectedCase);
   const showConciliationFields =
     Boolean(activeCaseMeta?.isConciliation) ||
+    noticeType === 'Notice of Conciliation' ||
     initialHearing?.stage?.toLowerCase().includes('conciliation');
 
   const previewDate = dateInput.trim() || 'Nobyembre 11, 2026';
@@ -360,7 +364,7 @@ function ScheduleHearingModal({
       } else if (new Set(normalized).size !== normalized.length) {
         nextErrors.pangkatMembers = msg.pangkatDuplicate;
       }
-    } else if (!PANGKAT_MEMBER_POOL.includes(luponMember)) {
+    } else if (!luponMember) {
       nextErrors.luponMember = msg.memberRequired;
     }
 
@@ -381,25 +385,34 @@ function ScheduleHearingModal({
     setIsSubmitting(true);
 
     const [rawId, rawParties] = selectedCase.split(' • ');
+    const parsedISO = parseHearingDateToISO(dateInput.trim());
+    const parsedMinutes = parseHearingTimeMinutes(timeInput.trim());
+    const time24 = minutesTo24Hour(parsedMinutes ?? 9 * 60);
+
     const assignedMediators = showConciliationFields
       ? pangkatMembers.join(', ')
       : luponMember;
 
     const scheduledRecord = {
-      id: rawId || '2026-011-048',
-      date: dateInput.trim(),
+      hearingId: initialHearing?.hearingId,
+      caseId: activeCaseMeta?.caseId,
+      id: rawId || activeCaseMeta?.caseNumber,
+      hearingDate: parsedISO,
+      hearingTime: time24,
+      date: parsedISO,
       time: timeInput.trim(),
       duration: '60 MIN',
       stage: showConciliationFields
-        ? 'Extended Conciliation'
+        ? 'Conciliation'
         : noticeType === '1st Patawag'
           ? 'Mediation'
           : noticeType,
+      title: `${noticeType} (${assignedMediators})`,
       stageTone: showConciliationFields ? 'peach' : 'blue',
       dueBadge: showConciliationFields ? '2 days left' : null,
       isUrgent: showConciliationFields,
-      parties: rawParties || 'Noel Garcia vs. Allan Sy',
-      nature: initialHearing?.nature || 'KP Case',
+      parties: rawParties || activeCaseMeta?.parties || 'Parties',
+      nature: activeCaseMeta?.nature || initialHearing?.nature || 'KP Case',
       mediators: assignedMediators,
       room: roomVenue.trim(),
       noticeDelivered: true,
@@ -469,7 +482,11 @@ function ScheduleHearingModal({
                   value={selectedCase}
                   onChange={(e) => {
                     setSelectedCase(e.target.value);
-                    if (errors.selectedCase || errors.dateInput || errors.pangkatMembers) {
+                    if (
+                      errors.selectedCase ||
+                      errors.dateInput ||
+                      errors.pangkatMembers
+                    ) {
                       setErrors((prev) => ({
                         ...prev,
                         selectedCase: undefined,
@@ -479,7 +496,7 @@ function ScheduleHearingModal({
                     }
                   }}
                 >
-                  {KP_CASE_OPTIONS.map((opt) => (
+                  {caseOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.value}
                     </option>
@@ -533,7 +550,7 @@ function ScheduleHearingModal({
                   className={`sched-input ${
                     errors.dateInput ? 'is-invalid' : ''
                   }`}
-                  placeholder="e.g. Nobyembre 11, 2026"
+                  placeholder="e.g. 2026-11-05 or Nobyembre 5, 2026"
                   aria-invalid={Boolean(errors.dateInput)}
                   aria-describedby={
                     errors.dateInput ? 'schedDateError' : undefined
@@ -671,7 +688,7 @@ function ScheduleHearingModal({
               </div>
             </div>
 
-            {/* Row 4: Lupon Member/s * (3-member stack for Conciliation, single select otherwise) */}
+            {/* Row 4: Lupon Member/s * */}
             <div className="sched-field">
               <label
                 htmlFor={
@@ -705,7 +722,7 @@ function ScheduleHearingModal({
                             handlePangkatChange(idx, e.target.value)
                           }
                         >
-                          {PANGKAT_MEMBER_POOL.map((name) => (
+                          {activeMemberPool.map((name) => (
                             <option key={name} value={name}>
                               {name}
                             </option>
@@ -740,7 +757,7 @@ function ScheduleHearingModal({
                       }
                     }}
                   >
-                    {PANGKAT_MEMBER_POOL.map((member) => (
+                    {activeMemberPool.map((member) => (
                       <option key={member} value={member}>
                         {member}
                       </option>

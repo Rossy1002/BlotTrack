@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { BlotTrackProvider } from './context/BlotTrackContext';
+import ProtectedLuponRoute from './components/ProtectedLuponRoute';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ResidentHome from './pages/ResidentHome';
@@ -101,82 +103,100 @@ function AppShell({ language, setLanguage }) {
         <Route
           path="/lupon-dashboard"
           element={
-            <LuponDashboard
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponDashboard
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-cases"
           element={
-            <LuponAllCases
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponAllCases
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-cases/:caseId"
           element={
-            <LuponCaseView
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponCaseView
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-hearings"
           element={
-            <LuponHearings
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponHearings
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-members"
           element={
-            <LuponMembers
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponMembers
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-settings"
           element={
-            <LuponProfile
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponProfile
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-settings/profile"
           element={
-            <LuponProfile
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponProfile
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-settings/archive"
           element={
-            <LuponArchive
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponArchive
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
         <Route
           path="/lupon-settings/about"
           element={
-            <LuponAbout
-              language={language}
-              onLanguageChange={setLanguage}
-            />
+            <ProtectedLuponRoute>
+              <LuponAbout
+                language={language}
+                onLanguageChange={setLanguage}
+              />
+            </ProtectedLuponRoute>
           }
         />
       </Routes>
@@ -195,9 +215,11 @@ function App() {
   const [language, setLanguage] = useState('bikol');
 
   return (
-    <BrowserRouter>
-      <AppShell language={language} setLanguage={setLanguage} />
-    </BrowserRouter>
+    <BlotTrackProvider>
+      <BrowserRouter>
+        <AppShell language={language} setLanguage={setLanguage} />
+      </BrowserRouter>
+    </BlotTrackProvider>
   );
 }
 

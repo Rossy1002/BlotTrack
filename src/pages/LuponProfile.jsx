@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Users, ChevronDown, Check } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponProfile.css';
 
 const ZONE_OPTIONS = [
@@ -59,15 +60,51 @@ function isValidPhMobile(rawValue) {
   return /^(09\d{9}|\+639\d{9})$/.test(compact);
 }
 
+function mapRoleToPosition(role) {
+  if (role === 'Chairman') return 'Punong Barangay';
+  if (role === 'Pangkat_Member') return 'Lupon Member';
+  return 'Barangay Secretary';
+}
+
+function mapPositionToRole(position) {
+  if (position === 'Punong Barangay') return 'Chairman';
+  if (position === 'Lupon Member' || position === 'Pangkat Secretary') {
+    return 'Pangkat_Member';
+  }
+  return 'Secretary';
+}
+
 function LuponProfile({ language = 'bikol', onLanguageChange }) {
-  const [fullName, setFullName] = useState('Maria L. Reyes');
-  const [address, setAddress] = useState('Zone 1');
-  const [position, setPosition] = useState('Barangay Secretary');
-  const [mobileNumber, setMobileNumber] = useState('0917 555 2048');
+  const { currentUser, updateCurrentProfile } = useBlotTrack();
+
+  const initialZone = ZONE_OPTIONS.includes(currentUser?.positionTitle)
+    ? currentUser.positionTitle
+    : 'Zone 1';
+
+  const [fullName, setFullName] = useState(
+    currentUser?.fullName || 'Maria Reyes'
+  );
+  const [address, setAddress] = useState(initialZone);
+  const [position, setPosition] = useState(
+    mapRoleToPosition(currentUser?.role)
+  );
+  const [mobileNumber, setMobileNumber] = useState(
+    currentUser?.mobileNumber || '09171234501'
+  );
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setFullName(currentUser.fullName || 'Maria Reyes');
+    if (ZONE_OPTIONS.includes(currentUser.positionTitle)) {
+      setAddress(currentUser.positionTitle);
+    }
+    setPosition(mapRoleToPosition(currentUser.role));
+    setMobileNumber(currentUser.mobileNumber || '09171234501');
+  }, [currentUser]);
 
   const msg = VALIDATION_TEXT[language === 'en' ? 'en' : 'bikol'];
 
@@ -116,15 +153,31 @@ function LuponProfile({ language = 'bikol', onLanguageChange }) {
 
     setErrors({});
     setIsSubmitting(true);
-    setFullName((prev) => prev.trim());
-    setMobileNumber((prev) => prev.trim());
 
+    const trimmedName = fullName.trim();
+    const trimmedMobile = mobileNumber.trim();
+
+    updateCurrentProfile({
+      fullName: trimmedName,
+      positionTitle: address,
+      role: mapPositionToRole(position),
+      mobileNumber: trimmedMobile,
+    });
+
+    setFullName(trimmedName);
+    setMobileNumber(trimmedMobile);
     setSavedNotice(true);
     setIsSubmitting(false);
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
-  const handleUpdatePassword = () => {
+  const handleUpdatePassword = (newPinOrPassword) => {
+    if (newPinOrPassword) {
+      updateCurrentProfile({
+        pin: String(newPinOrPassword).trim(),
+        password: String(newPinOrPassword).trim(),
+      });
+    }
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
   };

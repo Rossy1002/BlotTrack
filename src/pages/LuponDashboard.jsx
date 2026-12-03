@@ -13,69 +13,137 @@ import {
 } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
 import NewCaseModal from '../components/NewCaseModal';
+import { DEMO_TODAY_DATE } from '../data/demoConfig';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponDashboard.css';
 
-const VALID_BARANGAYS = [
-  'Abella',
-  'Bagumbayan Norte',
-  'Bagumbayan Sur',
-  'Balatas',
-  'Calauag',
-  'Cararayan',
-  'Carolina',
-  'Concepcion Grande',
-  'Concepcion Pequeña',
-  'Dayangdang',
-  'Del Rosario',
-  'Dinaga',
-  'Igualdad Interior',
-  'Lerma',
-  'Liboton',
-  'Mabolo',
-  'Pacol',
-  'Panicuason',
-  'Peñafrancia',
-  'Sabang',
-  'San Felipe',
-  'San Francisco',
-  'San Isidro',
-  'Santa Cruz',
-  'Tabuco',
-  'Tinago',
-  'Triangulo',
-];
+function formatTimeParts(time24) {
+  if (!time24) return { time: '9:00', meridiem: 'AM' };
+  const [hStr, mStr] = time24.split(':');
+  let h = Number(hStr);
+  const meridiem = h >= 12 ? 'PM' : 'AM';
+  if (h === 0) h = 12;
+  else if (h > 12) h -= 12;
+  return { time: `${h}:${mStr || '00'}`, meridiem };
+}
+
+function getPartiesLabel(caseRecord) {
+  const cName = caseRecord?.complainants?.[0]?.fullName || 'Complainant';
+  const rName = caseRecord?.respondents?.[0]?.fullName || 'Respondent';
+  return `${cName} vs. ${rName}`;
+}
 
 function LuponDashboard({ language = 'bikol', onLanguageChange }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { currentUser, cases, hearings, submitComplaint } = useBlotTrack();
 
-  const rawBarangay = location.state?.barangay;
-  const barangay = VALID_BARANGAYS.includes(rawBarangay)
-    ? rawBarangay
-    : 'Abella';
+  const barangay =
+    currentUser?.barangayName || location.state?.barangay || 'Abella';
+  const canEncodeCases =
+    !currentUser?.role ||
+    currentUser.role === 'Secretary' ||
+    currentUser.role === 'Chairman';
+
+  const firstName =
+    currentUser?.fullName
+      ?.replace(/^(Hon\.|Atty\.|Dra\.|Kagawad)\s+/i, '')
+      .split(' ')[0] || 'Maria';
+  const rolePrefix =
+    currentUser?.role === 'Chairman'
+      ? 'Chairman'
+      : currentUser?.role === 'Pangkat_Member'
+      ? 'Member'
+      : 'Secretary';
 
   const [isNewCaseOpen, setIsNewCaseOpen] = useState(false);
   const [reportBanner, setReportBanner] = useState('');
 
+  // Scope cases & hearings to the active user's barangay
+  const brgyCases = cases.filter(
+    (c) => c.barangayName.toLowerCase() === barangay.toLowerCase()
+  );
+  const brgyCaseMap = new Map(brgyCases.map((c) => [c.caseId, c]));
+  const brgyCaseByNum = new Map(brgyCases.map((c) => [c.caseNumber, c]));
+
+  const onlinePendingCount = brgyCases.filter(
+    (c) => !c.isArchived && c.filingSource === 'Online'
+  ).length;
+  const reviewQueueCount = brgyCases.filter(
+    (c) =>
+      !c.isArchived &&
+      (c.validationStatus === 'Pending' || Boolean(c.attentionLabel))
+  ).length;
+  const todayHearings = hearings
+    .filter(
+      (h) =>
+        h.hearingDate === DEMO_TODAY_DATE &&
+        h.hearingStatus === 'Scheduled' &&
+        (brgyCaseMap.has(h.caseId) || brgyCaseByNum.has(h.caseNumber))
+    )
+    .sort((a, b) => a.hearingTime.localeCompare(b.hearingTime));
+  const activeCasesCount = brgyCases.filter((c) => !c.isArchived).length;
+
+  const attentionRecords = brgyCases
+    .filter(
+      (c) =>
+        !c.isArchived &&
+        (Boolean(c.attentionLabel) || c.validationStatus === 'Pending')
+    )
+    .slice(0, 4);
+
+  // Dynamic zone & complaint category breakdown
+  const zoneCounts = {};
+  const categoryCounts = {};
+  brgyCases.forEach((c) => {
+    const z = c.purokZone || 'Zone 1';
+    zoneCounts[z] = (zoneCounts[z] || 0) + 1;
+    const cat = c.incidentType || 'General Complaint';
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+  });
+
+  const sortedZones = Object.entries(zoneCounts).sort((a, b) => b[1] - a[1]);
+  const topZoneName = sortedZones[0]?.[0] || 'Zone 4';
+  const topZoneCount = sortedZones[0]?.[1] || 0;
+  const topZonePct =
+    brgyCases.length > 0
+      ? Math.round((topZoneCount / brgyCases.length) * 100)
+      : 0;
+
+  const sortedCategories = Object.entries(categoryCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4);
+  const maxCatCount = sortedCategories[0]?.[1] || 1;
+  const complaintSummaryBars = sortedCategories.map(([label, count]) => ({
+    label,
+    count,
+    percent: Math.max(25, Math.round((count / maxCatCount) * 85)),
+  }));
+
+  const nextPreviewCaseNumber = `2026-011-${String(cases.length + 1).padStart(
+    3,
+    '0'
+  )}`;
+
   const content = {
     bikol: {
       eyebrow: 'MARTES, NOBYEMBRE 3, 2026',
-      greeting: 'Marhay na aga, Secretary Maria',
+      greeting: `Marhay na aga, ${rolePrefix} ${firstName}`,
       subtitle: 'Ini an kaipuhan nin atensyon mo ngunyan.',
       encodeBtn: 'Mag-encode nin bagong kaso',
       statsAria: 'Estadistika kan kaso',
       kpiCards: [
         {
           id: 'new',
-          value: '12',
-          title: 'Bagong sumite nin kaso',
-          subtitle: '+4 puon kasuudma',
+          value: String(onlinePendingCount),
+          title: 'Online na isinumite',
+          subtitle: 'Gikan sa resident portal',
           icon: FileText,
           tone: 'blue',
         },
         {
           id: 'review',
-          value: '5',
+          value: String(reviewQueueCount),
           title: 'Nakatakdang rebyuhon',
           subtitle: 'Kaipuhan gibuhon',
           icon: Clock,
@@ -83,17 +151,21 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
         },
         {
           id: 'pending-hearing',
-          value: '2',
-          title: 'Nakabinbin na Pagdangog',
-          subtitle: 'Sunod sa alas-9:00 nin aga',
+          value: String(todayHearings.length),
+          title: 'Pagdangog Ngunyan',
+          subtitle: todayHearings[0]
+            ? `Sunod sa ${formatTimeParts(todayHearings[0].hearingTime).time} ${
+                formatTimeParts(todayHearings[0].hearingTime).meridiem
+              }`
+            : 'Mayo pang naka-iskedyul',
           icon: Calendar,
           tone: 'blue',
         },
         {
           id: 'active',
-          value: '23',
+          value: String(activeCasesCount),
           title: 'Aktibong Kaso',
-          subtitle: '3 harani na an due date',
+          subtitle: `Brgy. ${barangay}`,
           icon: Shield,
           tone: 'blue',
         },
@@ -101,66 +173,13 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
       attentionHeading: 'Kaipuhan nin atensyon',
       attentionSub: 'Naka-priority base sa deadline',
       allCasesLink: 'Lahat na kaso',
-      attentionItems: [
-        {
-          caseId: '2026-011-001',
-          parties: 'Juan Dela Cruz vs. Pedro Santos',
-          nature: 'Property Boundary Dispute',
-          title: 'I-rebyu an isinumiter',
-          meta: '2026-011-001 • Juan Dela Cruz vs. Pedro Santos',
-          badge: 'Due today',
-          icon: Clock,
-          tone: 'peach',
-        },
-        {
-          caseId: '2026-010-001',
-          parties: 'Mario Reyes vs. Unknown Respondent',
-          nature: 'Missing Item',
-          title: 'Kumpletuhon an pagpatunay kan kaso',
-          meta: '2026-010-001 • Mario Reyes • Missing Item',
-          badge: '1 day left',
-          icon: Clock,
-          tone: 'amber',
-        },
-        {
-          caseId: '2026-010-002',
-          parties: 'Roberto Cruz vs. Daniel Go',
-          nature: 'Collection Sum of Money',
-          title: 'I-prepare an Amicable Settlement',
-          meta: '2026-010-002 • Roberto Cruz vs. Daniel Go',
-          badge: '9:00 AM',
-          icon: Calendar,
-          tone: 'amber',
-        },
-      ],
+      noAttentionText: 'Gabos na kaso na-review na ngunyan.',
       scheduleHeading: 'Schedule ngunyan',
       scheduleSub: 'Martes, Nobyembre 3',
       calendarLink: 'Kalendaryo',
-      scheduleItems: [
-        {
-          time: '9:00',
-          meridiem: 'AM',
-          title: 'Enot na Mediation Hearing',
-          location: '2026-011-001 • Lupon Office',
-          parties: 'Juan Dela Cruz vs. Pedro Santos',
-        },
-        {
-          time: '1:30',
-          meridiem: 'PM',
-          title: 'Conciliation Meeting',
-          location: '2026-010-003 • Conference Room',
-          parties: 'Rosa Lim vs. Ernesto Tan',
-        },
-        {
-          time: '3:00',
-          meridiem: 'PM',
-          title: 'Settlement Signing',
-          location: "2026-010-002 • Secretary's Office",
-          parties: 'Roberto Cruz vs. Daniel Go',
-        },
-      ],
+      noScheduleText: 'Mayo nin naka-iskedyul na pagdangog ngunyan.',
       actionsHeading: 'Mga aksyon',
-      actionsSub: 'Mga parating gibuhon kan Secretary',
+      actionsSub: 'Mga parating gibuhon kan Lupon',
       actionNewTitle: 'Bagong Case Record',
       actionNewSub: 'I-encode an bagong detalye kan kaso',
       actionScheduleTitle: 'Mag-skedyul nin Hearing',
@@ -168,37 +187,34 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
       actionReportTitle: 'Mag-generate nin Report',
       actionReportSub: 'Monthly KP summary',
       summaryHeading: 'Buod nin mga Reklamo',
-      summarySub: 'Mga kaso kaining bulan',
+      summarySub: 'Mga kaso sa barangay',
       fullReportLink: 'Full report',
       topZoneEyebrow: 'PINAKAMATAAS NA ZONE',
-      topZoneName: 'Zone 4',
-      topZoneMeta: '18 cases • 29% of total',
+      topZoneName,
+      topZoneMeta: `${topZoneCount} cases • ${topZonePct}% of total`,
       complaintTitlesLabel: 'Complaint Titles',
-      complaintTotalLabel: '63 total',
+      complaintTotalLabel: `${brgyCases.length} total`,
       casesSuffix: 'cases',
-      reportGeneratedNotice:
-        'Nai-generate na an Monthly KP Summary Report para sa Barangay ' +
-        barangay +
-        ' (Nobyembre 2026).',
+      reportGeneratedNotice: `Nai-generate na an Monthly KP Summary Report para sa Barangay ${barangay} (Nobyembre 2026) — ${brgyCases.length} total cases.`,
     },
     en: {
       eyebrow: 'TUESDAY, NOVEMBER 3, 2026',
-      greeting: 'Good morning, Secretary Maria',
+      greeting: `Good morning, ${rolePrefix} ${firstName}`,
       subtitle: 'Here is what needs your attention today.',
       encodeBtn: 'Encode new case',
       statsAria: 'Case statistics',
       kpiCards: [
         {
           id: 'new',
-          value: '12',
-          title: 'New case submissions',
-          subtitle: '+4 since yesterday',
+          value: String(onlinePendingCount),
+          title: 'Online submissions',
+          subtitle: 'From resident portal',
           icon: FileText,
           tone: 'blue',
         },
         {
           id: 'review',
-          value: '5',
+          value: String(reviewQueueCount),
           title: 'Scheduled for review',
           subtitle: 'Action needed',
           icon: Clock,
@@ -206,17 +222,21 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
         },
         {
           id: 'pending-hearing',
-          value: '2',
-          title: 'Pending Hearings',
-          subtitle: 'Next at 9:00 AM',
+          value: String(todayHearings.length),
+          title: "Today's Hearings",
+          subtitle: todayHearings[0]
+            ? `Next at ${formatTimeParts(todayHearings[0].hearingTime).time} ${
+                formatTimeParts(todayHearings[0].hearingTime).meridiem
+              }`
+            : 'None scheduled today',
           icon: Calendar,
           tone: 'blue',
         },
         {
           id: 'active',
-          value: '23',
+          value: String(activeCasesCount),
           title: 'Active Cases',
-          subtitle: '3 nearing deadline',
+          subtitle: `Brgy. ${barangay}`,
           icon: Shield,
           tone: 'blue',
         },
@@ -224,66 +244,13 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
       attentionHeading: 'Needs attention',
       attentionSub: 'Prioritized by deadline',
       allCasesLink: 'All cases',
-      attentionItems: [
-        {
-          caseId: '2026-011-001',
-          parties: 'Juan Dela Cruz vs. Pedro Santos',
-          nature: 'Property Boundary Dispute',
-          title: 'Review new submission',
-          meta: '2026-011-001 • Juan Dela Cruz vs. Pedro Santos',
-          badge: 'Due today',
-          icon: Clock,
-          tone: 'peach',
-        },
-        {
-          caseId: '2026-010-001',
-          parties: 'Mario Reyes vs. Unknown Respondent',
-          nature: 'Missing Item',
-          title: 'Complete case verification',
-          meta: '2026-010-001 • Mario Reyes • Missing Item',
-          badge: '1 day left',
-          icon: Clock,
-          tone: 'amber',
-        },
-        {
-          caseId: '2026-010-002',
-          parties: 'Roberto Cruz vs. Daniel Go',
-          nature: 'Collection Sum of Money',
-          title: 'Prepare Amicable Settlement',
-          meta: '2026-010-002 • Roberto Cruz vs. Daniel Go',
-          badge: '9:00 AM',
-          icon: Calendar,
-          tone: 'amber',
-        },
-      ],
+      noAttentionText: 'All active cases are currently up to date.',
       scheduleHeading: "Today's schedule",
       scheduleSub: 'Tuesday, November 3',
       calendarLink: 'Calendar',
-      scheduleItems: [
-        {
-          time: '9:00',
-          meridiem: 'AM',
-          title: 'First Mediation Hearing',
-          location: '2026-011-001 • Lupon Office',
-          parties: 'Juan Dela Cruz vs. Pedro Santos',
-        },
-        {
-          time: '1:30',
-          meridiem: 'PM',
-          title: 'Conciliation Meeting',
-          location: '2026-010-003 • Conference Room',
-          parties: 'Rosa Lim vs. Ernesto Tan',
-        },
-        {
-          time: '3:00',
-          meridiem: 'PM',
-          title: 'Settlement Signing',
-          location: "2026-010-002 • Secretary's Office",
-          parties: 'Roberto Cruz vs. Daniel Go',
-        },
-      ],
+      noScheduleText: 'No hearings scheduled for today.',
       actionsHeading: 'Quick actions',
-      actionsSub: 'Frequent Secretary tasks',
+      actionsSub: 'Frequent Lupon workspace tasks',
       actionNewTitle: 'New Case Record',
       actionNewSub: 'Encode new case details',
       actionScheduleTitle: 'Schedule a Hearing',
@@ -291,32 +258,52 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
       actionReportTitle: 'Generate Report',
       actionReportSub: 'Monthly KP summary',
       summaryHeading: 'Complaint Summary',
-      summarySub: 'Cases this month',
+      summarySub: 'Cases in barangay',
       fullReportLink: 'Full report',
       topZoneEyebrow: 'HIGHEST INCIDENT ZONE',
-      topZoneName: 'Zone 4',
-      topZoneMeta: '18 cases • 29% of total',
+      topZoneName,
+      topZoneMeta: `${topZoneCount} cases • ${topZonePct}% of total`,
       complaintTitlesLabel: 'Complaint Titles',
-      complaintTotalLabel: '63 total',
+      complaintTotalLabel: `${brgyCases.length} total`,
       casesSuffix: 'cases',
-      reportGeneratedNotice:
-        'Monthly KP Summary Report generated for Barangay ' +
-        barangay +
-        ' (November 2026).',
+      reportGeneratedNotice: `Monthly KP Summary Report generated for Barangay ${barangay} (November 2026) — ${brgyCases.length} total cases.`,
     },
   };
 
   const t = content[language === 'en' ? 'en' : 'bikol'];
 
-  const complaintSummaryBars = [
-    { label: 'Collection Sum of Money', count: 21, percent: 76 },
-    { label: 'Property Boundary', count: 16, percent: 60 },
-    { label: 'Unjust Vexation', count: 14, percent: 52 },
-    { label: 'Noise / Nuisance', count: 12, percent: 44 },
-  ];
-
   const handleCreateCase = (newRecord) => {
-    navigate('/lupon-cases', { state: { createdCase: newRecord } });
+    const parts = (newRecord.parties || '').split(/\s+vs\.?\s+/i);
+    const complainantName = parts[0]?.trim() || 'Walk-In Complainant';
+    const respondentName = parts[1]?.trim() || 'Walk-In Respondent';
+
+    const created = submitComplaint({
+      barangayName: barangay,
+      filingSource: 'Walk_In',
+      incidentType: newRecord.nature,
+      purokZone: 'Zone 1',
+      incidentNarrative: `${newRecord.caseNatureCategory} complaint (${newRecord.nature}) encoded at Barangay ${barangay} Lupon Office.`,
+      reliefSought: 'Amicable settlement before the Lupon.',
+      complainants: [
+        {
+          partyId: Date.now() + 1,
+          fullName: complainantName,
+          mobileNumber: '09170000000',
+          address: `Brgy. ${barangay}, Naga City`,
+        },
+      ],
+      respondents: [
+        {
+          partyId: Date.now() + 2,
+          fullName: respondentName,
+          mobileNumber: '09180000000',
+          address: `Brgy. ${barangay}, Naga City`,
+        },
+      ],
+      evidence: [],
+    });
+
+    navigate('/lupon-cases', { state: { createdCase: created } });
   };
 
   const handleGenerateMonthlyReport = () => {
@@ -325,7 +312,7 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
       setReportBanner((prev) =>
         prev === t.reportGeneratedNotice ? '' : prev
       );
-    }, 3500);
+    }, 4000);
   };
 
   return (
@@ -343,14 +330,16 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
             <p className="dashboard-subtitle">{t.subtitle}</p>
           </div>
 
-          <button
-            type="button"
-            className="dashboard-encode-btn"
-            onClick={() => setIsNewCaseOpen(true)}
-          >
-            <Plus size={16} strokeWidth={2.4} />
-            <span>{t.encodeBtn}</span>
-          </button>
+          {canEncodeCases && (
+            <button
+              type="button"
+              className="dashboard-encode-btn"
+              onClick={() => setIsNewCaseOpen(true)}
+            >
+              <Plus size={16} strokeWidth={2.4} />
+              <span>{t.encodeBtn}</span>
+            </button>
+          )}
         </div>
 
         {/* Report Generation Feedback Toast */}
@@ -402,42 +391,58 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
             </div>
 
             <div className="attention-list">
-              {t.attentionItems.map((item) => {
-                const IconComponent = item.icon;
-                return (
-                  <Link
-                    key={item.caseId}
-                    to={`/lupon-cases/${item.caseId}`}
-                    state={{
-                      caseItem: {
-                        id: item.caseId,
-                        parties: item.parties,
-                        nature: item.nature,
-                      },
-                    }}
-                    className="attention-row"
-                  >
-                    <div className="attention-row-left">
-                      <div className={`attention-icon is-${item.tone}`}>
-                        <IconComponent size={16} strokeWidth={2} />
+              {attentionRecords.length === 0 ? (
+                <p className="dash-panel-sub">{t.noAttentionText}</p>
+              ) : (
+                attentionRecords.map((item, index) => {
+                  const parties = getPartiesLabel(item);
+                  const isUrgent =
+                    item.validationStatus === 'Pending' || index === 0;
+                  return (
+                    <Link
+                      key={item.caseId}
+                      to={`/lupon-cases/${item.caseNumber}`}
+                      state={{
+                        caseItem: {
+                          id: item.caseNumber,
+                          parties,
+                          nature: item.incidentType,
+                        },
+                      }}
+                      className="attention-row"
+                    >
+                      <div className="attention-row-left">
+                        <div
+                          className={`attention-icon is-${
+                            isUrgent ? 'peach' : 'amber'
+                          }`}
+                        >
+                          <Clock size={16} strokeWidth={2} />
+                        </div>
+                        <div>
+                          <p className="attention-title">
+                            {item.attentionLabel || 'Review new submission'}
+                          </p>
+                          <p className="attention-meta">
+                            {item.caseNumber} • {parties}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="attention-title">{item.title}</p>
-                        <p className="attention-meta">{item.meta}</p>
-                      </div>
-                    </div>
 
-                    <div className="attention-row-right">
-                      <span className="attention-badge">{item.badge}</span>
-                      <ChevronRight
-                        size={15}
-                        strokeWidth={2}
-                        className="attention-chevron"
-                      />
-                    </div>
-                  </Link>
-                );
-              })}
+                      <div className="attention-row-right">
+                        <span className="attention-badge">
+                          {item.attentionBadge || 'Pending'}
+                        </span>
+                        <ChevronRight
+                          size={15}
+                          strokeWidth={2}
+                          className="attention-chevron"
+                        />
+                      </div>
+                    </Link>
+                  );
+                })
+              )}
             </div>
           </section>
 
@@ -457,19 +462,33 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
             </div>
 
             <div className="schedule-list">
-              {t.scheduleItems.map((slot) => (
-                <div key={slot.time} className="schedule-row">
-                  <div className="schedule-time-col">
-                    <span className="schedule-time">{slot.time}</span>
-                    <span className="schedule-meridiem">{slot.meridiem}</span>
-                  </div>
-                  <div className="schedule-info">
-                    <p className="schedule-title">{slot.title}</p>
-                    <p className="schedule-meta">{slot.location}</p>
-                    <p className="schedule-meta">{slot.parties}</p>
-                  </div>
-                </div>
-              ))}
+              {todayHearings.length === 0 ? (
+                <p className="dash-panel-sub">{t.noScheduleText}</p>
+              ) : (
+                todayHearings.map((slot) => {
+                  const { time, meridiem } = formatTimeParts(slot.hearingTime);
+                  const linked =
+                    brgyCaseMap.get(slot.caseId) ||
+                    brgyCaseByNum.get(slot.caseNumber);
+                  return (
+                    <div key={slot.hearingId} className="schedule-row">
+                      <div className="schedule-time-col">
+                        <span className="schedule-time">{time}</span>
+                        <span className="schedule-meridiem">{meridiem}</span>
+                      </div>
+                      <div className="schedule-info">
+                        <p className="schedule-title">{slot.title}</p>
+                        <p className="schedule-meta">
+                          {slot.caseNumber} • {slot.venue}
+                        </p>
+                        <p className="schedule-meta">
+                          {linked ? getPartiesLabel(linked) : slot.caseNumber}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </section>
         </div>
@@ -488,17 +507,19 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
             </div>
 
             <div className="quick-actions-grid">
-              <button
-                type="button"
-                className="quick-action-card"
-                onClick={() => setIsNewCaseOpen(true)}
-              >
-                <div className="quick-action-icon">
-                  <Plus size={16} strokeWidth={2.2} />
-                </div>
-                <p className="quick-action-title">{t.actionNewTitle}</p>
-                <p className="quick-action-sub">{t.actionNewSub}</p>
-              </button>
+              {canEncodeCases && (
+                <button
+                  type="button"
+                  className="quick-action-card"
+                  onClick={() => setIsNewCaseOpen(true)}
+                >
+                  <div className="quick-action-icon">
+                    <Plus size={16} strokeWidth={2.2} />
+                  </div>
+                  <p className="quick-action-title">{t.actionNewTitle}</p>
+                  <p className="quick-action-sub">{t.actionNewSub}</p>
+                </button>
+              )}
 
               <Link to="/lupon-hearings" className="quick-action-card">
                 <div className="quick-action-icon">
@@ -549,7 +570,7 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
                   <p className="top-zone-meta">{t.topZoneMeta}</p>
                 </div>
               </div>
-              <span className="top-zone-pill">+12%</span>
+              <span className="top-zone-pill">Top Zone</span>
             </div>
 
             {/* Complaint Titles Progress List */}
@@ -589,6 +610,8 @@ function LuponDashboard({ language = 'bikol', onLanguageChange }) {
         isOpen={isNewCaseOpen}
         onClose={() => setIsNewCaseOpen(false)}
         onSubmitCase={handleCreateCase}
+        caseNumber={nextPreviewCaseNumber}
+        dateFiled="November 3, 2026"
         language={language}
       />
     </LuponLayout>

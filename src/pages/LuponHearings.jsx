@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus,
@@ -14,140 +14,131 @@ import {
 } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
 import ScheduleHearingModal from '../components/ScheduleHearingModal';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponHearings.css';
-
-const INITIAL_HEARINGS = [
-  {
-    id: '2026-010-028',
-    time: '1:30 PM',
-    duration: '60 MIN',
-    stage: 'Extended Conciliation',
-    stageTone: 'peach',
-    dueBadge: '2 days left',
-    isUrgent: true,
-    parties: 'Jai  Santos vs. Ben Dela Peña',
-    nature: 'Hangganan ng Lupa',
-    mediators: 'Anita Flores, Mae Rayos, Janie Lupo',
-    room: 'Lupon Room',
-    noticeDelivered: true,
-  },
-  {
-    id: '2026-010-029',
-    time: '9:00 AM',
-    duration: '60 MIN',
-    stage: 'Mediation',
-    stageTone: 'blue',
-    dueBadge: null,
-    isUrgent: false,
-    parties: 'Rosa Mendoza vs. Carlo Reyes',
-    nature: 'Utang',
-    mediators: 'Hon. Ramon Luna',
-    room: 'Lupon Room',
-    noticeDelivered: false,
-  },
-  {
-    id: '2026-010-030',
-    time: '10:30 AM',
-    duration: '60 MIN',
-    stage: 'Arbitration',
-    stageTone: 'amber',
-    dueBadge: null,
-    isUrgent: false,
-    parties: 'Liza Ramos vs. Elena Cruz',
-    nature: 'Away-Kapitbahay',
-    mediators: 'Anita Flores, Mae Rayos, Janie Lupo',
-    room: 'Lupon Room',
-    noticeDelivered: false,
-  },
-];
 
 const WEEK_PRESETS = [
   {
     rangeLabel: 'November 1–7, 2026',
     days: [
-      { weekday: 'Mon', dayNum: '01' },
-      { weekday: 'Tue', dayNum: '02' },
-      { weekday: 'Wed', dayNum: '03' },
-      { weekday: 'Thu', dayNum: '04' },
-      { weekday: 'Fri', dayNum: '05' },
-      { weekday: 'Sat', dayNum: '06' },
-      { weekday: 'Sun', dayNum: '07' },
+      { weekday: 'Mon', dayNum: '01', iso: '2026-11-01' },
+      { weekday: 'Tue', dayNum: '02', iso: '2026-11-02' },
+      { weekday: 'Wed', dayNum: '03', iso: '2026-11-03' },
+      { weekday: 'Thu', dayNum: '04', iso: '2026-11-04' },
+      { weekday: 'Fri', dayNum: '05', iso: '2026-11-05' },
+      { weekday: 'Sat', dayNum: '06', iso: '2026-11-06' },
+      { weekday: 'Sun', dayNum: '07', iso: '2026-11-07' },
     ],
   },
   {
     rangeLabel: 'November 8–14, 2026',
     days: [
-      { weekday: 'Mon', dayNum: '08' },
-      { weekday: 'Tue', dayNum: '09' },
-      { weekday: 'Wed', dayNum: '10' },
-      { weekday: 'Thu', dayNum: '11' },
-      { weekday: 'Fri', dayNum: '12' },
-      { weekday: 'Sat', dayNum: '13' },
-      { weekday: 'Sun', dayNum: '14' },
+      { weekday: 'Mon', dayNum: '08', iso: '2026-11-08' },
+      { weekday: 'Tue', dayNum: '09', iso: '2026-11-09' },
+      { weekday: 'Wed', dayNum: '10', iso: '2026-11-10' },
+      { weekday: 'Thu', dayNum: '11', iso: '2026-11-11' },
+      { weekday: 'Fri', dayNum: '12', iso: '2026-11-12' },
+      { weekday: 'Sat', dayNum: '13', iso: '2026-11-13' },
+      { weekday: 'Sun', dayNum: '14', iso: '2026-11-14' },
     ],
   },
   {
     rangeLabel: 'November 15–21, 2026',
     days: [
-      { weekday: 'Mon', dayNum: '15' },
-      { weekday: 'Tue', dayNum: '16' },
-      { weekday: 'Wed', dayNum: '17' },
-      { weekday: 'Thu', dayNum: '18' },
-      { weekday: 'Fri', dayNum: '19' },
-      { weekday: 'Sat', dayNum: '20' },
-      { weekday: 'Sun', dayNum: '21' },
+      { weekday: 'Mon', dayNum: '15', iso: '2026-11-15' },
+      { weekday: 'Tue', dayNum: '16', iso: '2026-11-16' },
+      { weekday: 'Wed', dayNum: '17', iso: '2026-11-17' },
+      { weekday: 'Thu', dayNum: '18', iso: '2026-11-18' },
+      { weekday: 'Fri', dayNum: '19', iso: '2026-11-19' },
+      { weekday: 'Sat', dayNum: '20', iso: '2026-11-20' },
+      { weekday: 'Sun', dayNum: '21', iso: '2026-11-21' },
     ],
   },
   {
     rangeLabel: 'November 22–28, 2026',
     days: [
-      { weekday: 'Mon', dayNum: '22' },
-      { weekday: 'Tue', dayNum: '23' },
-      { weekday: 'Wed', dayNum: '24' },
-      { weekday: 'Thu', dayNum: '25' },
-      { weekday: 'Fri', dayNum: '26' },
-      { weekday: 'Sat', dayNum: '27' },
-      { weekday: 'Sun', dayNum: '28' },
+      { weekday: 'Mon', dayNum: '22', iso: '2026-11-22' },
+      { weekday: 'Tue', dayNum: '23', iso: '2026-11-23' },
+      { weekday: 'Wed', dayNum: '24', iso: '2026-11-24' },
+      { weekday: 'Thu', dayNum: '25', iso: '2026-11-25' },
+      { weekday: 'Fri', dayNum: '26', iso: '2026-11-26' },
+      { weekday: 'Sat', dayNum: '27', iso: '2026-11-27' },
+      { weekday: 'Sun', dayNum: '28', iso: '2026-11-28' },
     ],
   },
 ];
 
-const INITIAL_CALENDAR_EVENTS = [
-  {
-    id: '2026-011-001',
-    dayNum: '03',
-    time: '9:00 AM',
-    line1: 'Juan Dela Cruz vs Pedro Santos',
-    line2: 'Property Boundary Dispute',
-    isUrgent: true,
-  },
-  {
-    id: '2026-011-002',
-    dayNum: '04',
-    time: '9:00 AM',
-    line1: 'Collection Sum of Money',
-    line2: 'Rosa Mendoza vs. Carlo Reyes',
-    isUrgent: false,
-  },
-  {
-    id: '2026-011-003',
-    dayNum: '04',
-    time: '10:30 AM',
-    line1: 'Unjust Vexation',
-    line2: 'Liza Ramos vs. Elena Cruz',
-    isUrgent: false,
-  },
-];
+function formatTime12Hour(time24) {
+  if (!time24) return '9:00 AM';
+  const [hStr, mStr] = time24.split(':');
+  let h = Number(hStr);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  if (h === 0) h = 12;
+  else if (h > 12) h -= 12;
+  return `${h}:${mStr || '00'} ${suffix}`;
+}
+
+function getPartiesLabel(caseRecord) {
+  if (!caseRecord) return 'Complainant vs. Respondent';
+  const cName = caseRecord.complainants?.[0]?.fullName || 'Complainant';
+  const rName = caseRecord.respondents?.[0]?.fullName || 'Respondent';
+  return `${cName} vs. ${rName}`;
+}
 
 function LuponHearings({ language = 'bikol', onLanguageChange }) {
-  const [hearings, setHearings] = useState(INITIAL_HEARINGS);
-  const [calendarEvents, setCalendarEvents] = useState(INITIAL_CALENDAR_EVENTS);
+  const { currentUser, cases, hearings, saveHearing } = useBlotTrack();
+  const activeBarangay = currentUser?.barangayName || 'Abella';
+
+  const [deliveredIds, setDeliveredIds] = useState({});
   const [viewMode, setViewMode] = useState('calendar');
   const [weekIndex, setWeekIndex] = useState(0);
   const [showUrgentOnly, setShowUrgentOnly] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [actionNotice, setActionNotice] = useState('');
+
+  const brgyCaseMap = useMemo(() => {
+    const map = new Map();
+    cases
+      .filter((c) => c.barangayName.toLowerCase() === activeBarangay.toLowerCase())
+      .forEach((c) => {
+        map.set(c.caseId, c);
+        map.set(c.caseNumber, c);
+      });
+    return map;
+  }, [cases, activeBarangay]);
+
+  const formattedHearings = useMemo(() => {
+    return hearings
+      .filter(
+        (h) =>
+          h.hearingStatus === 'Scheduled' &&
+          (brgyCaseMap.has(h.caseId) || brgyCaseMap.has(h.caseNumber))
+      )
+      .sort((a, b) => a.hearingDatetime.localeCompare(b.hearingDatetime))
+      .map((h) => {
+        const linkedCase =
+          brgyCaseMap.get(h.caseId) || brgyCaseMap.get(h.caseNumber);
+        const isConciliation = h.hearingStage === 'Conciliation';
+        return {
+          hearingId: h.hearingId,
+          caseId: h.caseId,
+          id: h.caseNumber,
+          hearingDate: h.hearingDate,
+          time: formatTime12Hour(h.hearingTime),
+          duration: '60 MIN',
+          stage: h.hearingStage || 'Mediation',
+          stageTone: isConciliation ? 'peach' : 'blue',
+          dueBadge: isConciliation ? '2 days left' : null,
+          isUrgent: isConciliation || h.hearingDate === '2026-11-03',
+          parties: getPartiesLabel(linkedCase),
+          nature: linkedCase?.incidentType || 'KP Case',
+          mediators: h.title || 'Lupon Tagapamayapa',
+          room: h.venue || 'Lupon Office',
+          noticeDelivered: Boolean(deliveredIds[h.hearingId]),
+        };
+      });
+  }, [hearings, brgyCaseMap, deliveredIds]);
 
   const content = {
     bikol: {
@@ -159,7 +150,7 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       scheduleBtn: 'Mag-iskedyul nin Bagong Hearing',
       urgentBannerTitle: (count) =>
         `${count} ${count === 1 ? 'kaso' : 'kaso'} harani na sa 15-aldaw na limit`,
-      urgentBannerSub: 'KP-2026-0129 is due in 2 days',
+      urgentBannerSub: 'Repasuhon an mga nakaiskedyul na hearing ngunyan na semana',
       showAll: 'Ipakita gabos',
       showUrgent: 'Show urgent →',
       calendarView: 'Kalendaryo',
@@ -170,8 +161,8 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       dayName: 'MARTES',
       dayMonth: 'NOBYEMBRE 2026',
       scheduledCount: (count) => `${count} naka-iskedyul na hearing`,
-      deliveredLabel: 'Naipadala • Delivered',
-      sendReminderLabel: 'Magpadala ng SMS Reminder',
+      deliveredLabel: 'Naipadara • Delivered',
+      sendReminderLabel: 'Magpadara ng SMS Reminder',
       printSummonsLabel: 'I-print / I-download ang Patawag',
       caseDetailsLabel: 'Detalye ng kaso',
       rescheduleLabel: 'Reschedule',
@@ -193,7 +184,7 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
       scheduleBtn: 'Schedule New Hearing',
       urgentBannerTitle: (count) =>
         `${count} ${count === 1 ? 'case is' : 'cases are'} nearing the 15-day limit`,
-      urgentBannerSub: 'KP-2026-0129 is due in 2 days',
+      urgentBannerSub: 'Review hearings scheduled for this week',
       showAll: 'Show all',
       showUrgent: 'Show urgent →',
       calendarView: 'Calendar',
@@ -222,15 +213,11 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
   const t = content[language === 'en' ? 'en' : 'bikol'];
   const activeWeek = WEEK_PRESETS[weekIndex] || WEEK_PRESETS[0];
 
-  const urgentCount = hearings.filter((h) => h.isUrgent).length;
+  const urgentCount = formattedHearings.filter((h) => h.isUrgent).length;
 
   const displayedHearings = showUrgentOnly
-    ? hearings.filter((h) => h.isUrgent)
-    : hearings;
-
-  const displayedCalendarEvents = showUrgentOnly
-    ? calendarEvents.filter((ev) => ev.isUrgent)
-    : calendarEvents;
+    ? formattedHearings.filter((h) => h.isUrgent)
+    : formattedHearings;
 
   const triggerNotice = (message) => {
     setActionNotice(message);
@@ -239,11 +226,9 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
     }, 3000);
   };
 
-  const handleSendReminder = (id) => {
-    setHearings((prev) =>
-      prev.map((h) => (h.id === id ? { ...h, noticeDelivered: true } : h))
-    );
-    triggerNotice(t.smsSentNotice(id));
+  const handleSendReminder = (hearingItem) => {
+    setDeliveredIds((prev) => ({ ...prev, [hearingItem.hearingId]: true }));
+    triggerNotice(t.smsSentNotice(hearingItem.id));
   };
 
   const handlePrintSummons = (id) => {
@@ -261,28 +246,20 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
   };
 
   const handleConfirmSchedule = (updatedHearing, isReschedule) => {
+    saveHearing({
+      hearingId: isReschedule ? updatedHearing.hearingId : undefined,
+      caseId: updatedHearing.caseId,
+      caseNumber: updatedHearing.id,
+      hearingStage: updatedHearing.stage,
+      title: updatedHearing.title,
+      hearingDate: updatedHearing.hearingDate,
+      hearingTime: updatedHearing.hearingTime,
+      venue: updatedHearing.room,
+    });
+
     if (isReschedule) {
-      setHearings((prev) =>
-        prev.map((item) =>
-          item.id === updatedHearing.id ? { ...item, ...updatedHearing } : item
-        )
-      );
       triggerNotice(t.rescheduledSuccessNotice(updatedHearing.id));
     } else {
-      const targetDayNum =
-        updatedHearing.date?.slice(-2) || activeWeek.days[4].dayNum;
-      setHearings((prev) => [...prev, updatedHearing]);
-      setCalendarEvents((prev) => [
-        ...prev,
-        {
-          id: updatedHearing.id,
-          dayNum: targetDayNum,
-          time: updatedHearing.time,
-          line1: updatedHearing.stage,
-          line2: updatedHearing.parties,
-          isUrgent: false,
-        },
-      ]);
       triggerNotice(t.scheduledSuccessNotice(updatedHearing.id));
     }
   };
@@ -413,8 +390,8 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
               {/* 7-Day Weekly Calendar Grid */}
               <div className="week-calendar-grid" role="grid">
                 {activeWeek.days.map((day) => {
-                  const dayEvents = displayedCalendarEvents.filter(
-                    (ev) => ev.dayNum === day.dayNum
+                  const dayEvents = displayedHearings.filter(
+                    (ev) => ev.hearingDate === day.iso
                   );
 
                   return (
@@ -427,7 +404,7 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
                       <div className="week-day-body">
                         {dayEvents.map((ev) => (
                           <Link
-                            key={ev.id}
+                            key={ev.hearingId}
                             to={`/lupon-cases/${ev.id}`}
                             className={`cal-event-card ${
                               ev.isUrgent ? 'is-urgent' : 'is-standard'
@@ -435,8 +412,10 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
                           >
                             <span className="cal-event-time">{ev.time}</span>
                             <span className="cal-event-id">{ev.id}</span>
-                            <span className="cal-event-line1">{ev.line1}</span>
-                            <span className="cal-event-line2">{ev.line2}</span>
+                            <span className="cal-event-line1">
+                              {ev.parties}
+                            </span>
+                            <span className="cal-event-line2">{ev.nature}</span>
                           </Link>
                         ))}
                       </div>
@@ -474,7 +453,7 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
                 <div className="hearings-list">
                   {displayedHearings.map((item) => (
                     <div
-                      key={item.id}
+                      key={item.hearingId}
                       className={`hearing-session-row ${
                         item.isUrgent ? 'is-urgent' : ''
                       }`}
@@ -553,7 +532,7 @@ function LuponHearings({ language = 'bikol', onLanguageChange }) {
                           <button
                             type="button"
                             className="hearing-btn-outline-blue"
-                            onClick={() => handleSendReminder(item.id)}
+                            onClick={() => handleSendReminder(item)}
                           >
                             <MessageSquareText size={13} strokeWidth={2} />
                             <span>{t.sendReminderLabel}</span>

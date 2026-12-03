@@ -8,6 +8,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import ComplaintStepper from '../components/ComplaintStepper';
+import { DEMO_TODAY_DATE } from '../data/demoConfig';
 import './FileComplaintStep3.css';
 
 const CASE_TYPES = [
@@ -21,7 +22,7 @@ const CASE_TYPES = [
   'Iba pa',
 ];
 
-const REFERENCE_TODAY_ISO = '2026-11-27';
+const REFERENCE_TODAY_ISO = DEMO_TODAY_DATE;
 
 const MONTH_INDEX_MAP = {
   january: 0,

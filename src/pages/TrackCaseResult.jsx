@@ -8,42 +8,93 @@ import {
   Home,
   AlertCircle,
 } from 'lucide-react';
+import { NAGA_BARANGAYS } from '../data/demoConfig';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './TrackCaseResult.css';
 
 const CASE_NUMBER_PATTERN = /^\d{4}-\d{3}-\d{3}$/;
 
-const VALID_BARANGAYS = [
-  'Abella',
-  'Bagumbayan Norte',
-  'Bagumbayan Sur',
-  'Balatas',
-  'Calauag',
-  'Cararayan',
-  'Carolina',
-  'Concepcion Grande',
-  'Concepcion Pequeña',
-  'Dayangdang',
-  'Del Rosario',
-  'Dinaga',
-  'Igualdad Interior',
-  'Lerma',
-  'Liboton',
-  'Mabolo',
-  'Pacol',
-  'Panicuason',
-  'Peñafrancia',
-  'Sabang',
-  'San Felipe',
-  'San Francisco',
-  'San Isidro',
-  'Santa Cruz',
-  'Tabuco',
-  'Tinago',
-  'Triangulo',
+const MONTHS_SHORT = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
 ];
+
+function formatDisplayDate(isoString, isBikol) {
+  if (!isoString) return isBikol ? 'Nobyembre 3, 2026' : 'November 3, 2026';
+  const datePart = isoString.slice(0, 10);
+  const [y, m, d] = datePart.split('-').map(Number);
+  if (!y || !m || !d) return datePart;
+  const enMonths = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  const bclMonths = [
+    'Enero',
+    'Pebrero',
+    'Marso',
+    'Abril',
+    'Mayo',
+    'Hunyo',
+    'Hulyo',
+    'Agosto',
+    'Setyembre',
+    'Oktubre',
+    'Nobyembre',
+    'Disyembre',
+  ];
+  const monthLabel = isBikol ? bclMonths[m - 1] : enMonths[m - 1];
+  return `${monthLabel} ${d}, ${y}`;
+}
+
+function formatTime12Hour(time24) {
+  if (!time24) return '9:00 AM';
+  const [hStr, mStr] = time24.split(':');
+  let h = Number(hStr);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  if (h === 0) h = 12;
+  else if (h > 12) h -= 12;
+  return `${h}:${mStr || '00'} ${suffix}`;
+}
+
+function getStatusBadgeText(caseRecord, isBikol) {
+  const status = caseRecord?.caseStatus || 'Pending';
+  const map = {
+    Pending: isBikol ? 'PARA SA VERIFICATION' : 'PENDING REVIEW',
+    Active_Mediation: isBikol ? 'NASA MEDIATION' : 'IN MEDIATION',
+    Conciliation: isBikol ? 'NASA CONCILIATION' : 'IN CONCILIATION',
+    Settled: isBikol ? 'ARIGLADO / SETTLED' : 'SETTLED',
+    CFA_Issued: isBikol ? 'MAY CFA NA' : 'CFA ISSUED',
+    Dismissed: isBikol ? 'DISMISSED' : 'DISMISSED',
+  };
+  return map[status] || status.toUpperCase();
+}
 
 function TrackCaseResult({ language = 'bikol' }) {
   const location = useLocation();
+  const { cases, hearings } = useBlotTrack();
+  const isBikol = language !== 'en';
+
+  const barangayNames = NAGA_BARANGAYS.map((b) => b.barangayName);
   const rawCaseNumber = location.state?.caseNumber;
   const rawBarangay = location.state?.barangay;
 
@@ -51,16 +102,130 @@ function TrackCaseResult({ language = 'bikol' }) {
     typeof rawCaseNumber === 'string' &&
     CASE_NUMBER_PATTERN.test(rawCaseNumber.trim());
 
-  const caseNumber = hasValidRouteCase
+  const lookupCaseNumber = hasValidRouteCase
     ? rawCaseNumber.trim()
     : '2026-011-001';
 
-  const barangay = VALID_BARANGAYS.includes(rawBarangay)
+  const lookupBarangay = barangayNames.includes(rawBarangay)
     ? rawBarangay
     : 'Abella';
 
+  const matchedCase =
+    cases.find(
+      (c) =>
+        c.caseNumber.toLowerCase() === lookupCaseNumber.toLowerCase() &&
+        c.barangayName.toLowerCase() === lookupBarangay.toLowerCase()
+    ) ||
+    cases.find((c) => c.caseNumber === '2026-011-001') ||
+    cases[0];
+
+  const caseNumber = matchedCase?.caseNumber || lookupCaseNumber;
+  const barangay = matchedCase?.barangayName || lookupBarangay;
+
+  const upcomingHearing = hearings
+    .filter(
+      (h) =>
+        (h.caseId === matchedCase?.caseId || h.caseNumber === caseNumber) &&
+        h.hearingStatus === 'Scheduled'
+    )
+    .sort((a, b) => a.hearingDatetime.localeCompare(b.hearingDatetime))[0];
+
   const [smsAlertsOn, setSmsAlertsOn] = useState(true);
   const [smsFeedback, setSmsFeedback] = useState('');
+
+  const buildProgressSteps = () => {
+    const status = matchedCase?.caseStatus || 'Pending';
+    const isValidated =
+      matchedCase?.validationStatus === 'Validated' || status !== 'Pending';
+    const isResolved = ['Settled', 'CFA_Issued', 'Dismissed'].includes(status);
+    const isInConference =
+      status === 'Active_Mediation' || status === 'Conciliation';
+    const filedDateText = formatDisplayDate(matchedCase?.dateFiled, isBikol);
+
+    return [
+      {
+        title: isBikol ? 'Naresibe an reklamo' : 'Complaint received',
+        subtitle: filedDateText,
+        status: 'completed',
+      },
+      {
+        title: isBikol ? 'Sinuri kan Secretary' : 'Reviewed by Secretary',
+        subtitle: isValidated
+          ? isBikol
+            ? 'Kumpirmado na'
+            : 'Verified'
+          : isBikol
+          ? 'Hinahalat an pag-verify'
+          : 'Awaiting verification',
+        status: isValidated ? 'completed' : 'active',
+      },
+      {
+        title: isBikol ? 'Summon asin Iskedyul' : 'Summons & Schedule',
+        subtitle: upcomingHearing
+          ? formatDisplayDate(upcomingHearing.hearingDate, isBikol)
+          : isValidated
+          ? isBikol
+            ? 'Naka-iskedyul'
+            : 'Scheduled'
+          : isBikol
+          ? 'Pending'
+          : 'Pending',
+        status:
+          isResolved || isInConference
+            ? 'completed'
+            : isValidated
+            ? 'active'
+            : 'pending',
+      },
+      {
+        title:
+          status === 'Conciliation'
+            ? isBikol
+              ? 'Pangkat Conciliation'
+              : 'Pangkat Conciliation'
+            : isBikol
+            ? 'Pag-oolay nin Kasunduan'
+            : 'Mediation Conference',
+        subtitle: upcomingHearing
+          ? `${formatDisplayDate(upcomingHearing.hearingDate, isBikol)} • ${formatTime12Hour(
+              upcomingHearing.hearingTime
+            )}`
+          : isBikol
+          ? 'Pending'
+          : 'Pending',
+        status: isResolved
+          ? 'completed'
+          : isInConference
+          ? 'active'
+          : 'pending',
+      },
+      {
+        title: isBikol ? 'Resolusyon' : 'Resolution',
+        subtitle: isResolved
+          ? getStatusBadgeText(matchedCase, isBikol)
+          : isBikol
+          ? 'Pending'
+          : 'Pending',
+        status: isResolved ? 'completed' : 'pending',
+      },
+    ];
+  };
+
+  const hearingDateParts = (() => {
+    if (!upcomingHearing?.hearingDate) {
+      return {
+        day: '--',
+        month: 'TBD',
+        year: '2026',
+      };
+    }
+    const [y, m, d] = upcomingHearing.hearingDate.split('-');
+    return {
+      day: d || '03',
+      month: MONTHS_SHORT[Number(m) - 1] || 'NOV',
+      year: y || '2026',
+    };
+  })();
 
   const content = {
     bikol: {
@@ -70,46 +235,26 @@ function TrackCaseResult({ language = 'bikol' }) {
       missingStateWarning:
         'Mayo nin nahanap na aktibong paghanap nin kaso. Nagpapahiling nin sample record — magbalik sa paghanap tanganing ilaag an saimong Case Number.',
       searchAgainLink: 'Maghanap nin kaso',
-      statusBadge: 'IN MEDIATION',
-      caseCategory: 'Collection Sum of Money',
+      statusBadge: getStatusBadgeText(matchedCase, true),
+      caseCategory: matchedCase?.incidentType || 'Barangay Complaint',
       smsAlertsLabel: smsAlertsOn ? 'SMS alerts: On' : 'SMS alerts: Off',
       smsEnabledNote: 'Naka-on na an SMS notifications para sa kasong ini.',
       smsDisabledNote: 'Naka-off na an SMS notifications para sa kasong ini.',
       progressHeading: 'Progreso kan Kaso',
-      steps: [
-        {
-          title: 'Naresibe an reklamo',
-          subtitle: 'Nobyembre 1, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'Sinuri kan Sekretary',
-          subtitle: 'Nobyembre 2, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'Enot na summon',
-          subtitle: 'Nobyembre 6, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'Pag-oolay nin Kasunduan',
-          subtitle: 'Nobyembre 8, 2026 • 9:00 AM',
-          status: 'active',
-        },
-        {
-          title: 'Resolusyon',
-          subtitle: 'Pending',
-          status: 'pending',
-        },
-      ],
+      steps: buildProgressSteps(),
       nextHearingLabel: 'SUNOD NA HEARING',
-      hearingDay: '08',
-      hearingMonth: 'NOV',
-      hearingYear: '2026',
-      hearingTitle: 'Enot na Pag-oolay',
-      hearingTime: '9:00 AM – 10:00 AM',
-      hearingVenue: `${barangay} - Barangay Hall, Lupon Office`,
+      hearingDay: hearingDateParts.day,
+      hearingMonth: hearingDateParts.month,
+      hearingYear: hearingDateParts.year,
+      hearingTitle: upcomingHearing
+        ? upcomingHearing.title
+        : 'Mayo pang naka-iskedyul na hearing',
+      hearingTime: upcomingHearing
+        ? formatTime12Hour(upcomingHearing.hearingTime)
+        : 'Iaanunsyo kan Barangay Secretary',
+      hearingVenue: upcomingHearing
+        ? `${barangay} - ${upcomingHearing.venue}`
+        : `${barangay} - Barangay Hall, Lupon Office`,
       reminderText:
         'Mag-abot nin 15 minutos antes asin magdara nin sarong valid ID.',
     },
@@ -120,46 +265,26 @@ function TrackCaseResult({ language = 'bikol' }) {
       missingStateWarning:
         'No active case lookup was found. Showing a sample record — return to the lookup page to enter your Case Number.',
       searchAgainLink: 'Look up a case',
-      statusBadge: 'IN MEDIATION',
-      caseCategory: 'Collection Sum of Money',
+      statusBadge: getStatusBadgeText(matchedCase, false),
+      caseCategory: matchedCase?.incidentType || 'Barangay Complaint',
       smsAlertsLabel: smsAlertsOn ? 'SMS alerts: On' : 'SMS alerts: Off',
       smsEnabledNote: 'SMS notifications are now enabled for this case.',
       smsDisabledNote: 'SMS notifications are now turned off for this case.',
       progressHeading: 'Case Progress',
-      steps: [
-        {
-          title: 'Complaint received',
-          subtitle: 'November 1, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'Reviewed by Secretary',
-          subtitle: 'November 2, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'First summons issued',
-          subtitle: 'November 6, 2026',
-          status: 'completed',
-        },
-        {
-          title: 'Mediation Conference',
-          subtitle: 'November 8, 2026 • 9:00 AM',
-          status: 'active',
-        },
-        {
-          title: 'Resolution',
-          subtitle: 'Pending',
-          status: 'pending',
-        },
-      ],
+      steps: buildProgressSteps(),
       nextHearingLabel: 'NEXT HEARING',
-      hearingDay: '08',
-      hearingMonth: 'NOV',
-      hearingYear: '2026',
-      hearingTitle: 'First Mediation Session',
-      hearingTime: '9:00 AM – 10:00 AM',
-      hearingVenue: `${barangay} - Barangay Hall, Lupon Office`,
+      hearingDay: hearingDateParts.day,
+      hearingMonth: hearingDateParts.month,
+      hearingYear: hearingDateParts.year,
+      hearingTitle: upcomingHearing
+        ? upcomingHearing.title
+        : 'No hearing scheduled yet',
+      hearingTime: upcomingHearing
+        ? formatTime12Hour(upcomingHearing.hearingTime)
+        : 'To be announced by Barangay Secretary',
+      hearingVenue: upcomingHearing
+        ? `${barangay} - ${upcomingHearing.venue}`
+        : `${barangay} - Barangay Hall, Lupon Office`,
       reminderText:
         'Arrive 15 minutes early and bring one valid ID.',
     },
