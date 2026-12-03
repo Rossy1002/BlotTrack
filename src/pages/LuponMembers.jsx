@@ -1,81 +1,101 @@
 import { useMemo, useState } from 'react';
 import { Bell, Phone, Check, X, Search, AlertCircle } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponMembers.css';
 
-const INITIAL_PENDING = [
-  {
-    id: 'pending-1',
-    fullName: 'Marites Villanueva',
-    mobile: '0919 882 1045',
-    zone: 'Zone 3',
-    dateRegistered: 'November 3, 2026',
-    role: 'Pangkat Tagapagkasundo',
-  },
-  {
-    id: 'pending-2',
-    fullName: 'Roberto Almeda',
-    mobile: '0921 445 7820',
-    zone: 'Zone 6',
-    dateRegistered: 'November 2, 2026',
-    role: 'Pangkat Tagapagkasundo',
-  },
-];
-
-const INITIAL_MEMBERS = [
-  {
-    id: 'mem-1',
-    name: 'Ramon Luna',
-    role: 'Pangkat Tagapagkasundo',
-    address: 'Zone 4',
-    mobile: '0917 432 1884',
-    assignedCases: 4,
-    isActive: true,
-  },
-  {
-    id: 'mem-2',
-    name: 'Anita Flores',
-    role: 'Pangkat Tagapagkasundo',
-    address: 'Zone 4',
-    mobile: '0920 651 3072',
-    assignedCases: 3,
-    isActive: true,
-  },
-  {
-    id: 'mem-3',
-    name: 'Nestor Diaz',
-    role: 'Pangkat Tagapagkasundo',
-    address: 'Zone 4',
-    mobile: '0918 220 4581',
-    assignedCases: 2,
-    isActive: true,
-  },
-  {
-    id: 'mem-4',
-    name: 'Corazon Garcia',
-    role: 'Pangkat Tagapagkasundo',
-    address: 'Zone 4',
-    mobile: '0998 741 6205',
-    assignedCases: 0,
-    isActive: false,
-  },
-  {
-    id: 'mem-5',
-    name: 'Benjamin Torres',
-    role: 'Pangkat Tagapagkasundo',
-    address: 'Zone 4',
-    mobile: '0915 330 7824',
-    assignedCases: 1,
-    isActive: true,
-  },
-];
+function formatDisplayDate(isoString) {
+  if (!isoString) return 'November 3, 2026';
+  const [y, m, d] = isoString.slice(0, 10).split('-').map(Number);
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  if (!y || !m || !d) return isoString;
+  return `${months[m - 1]} ${d}, ${y}`;
+}
 
 function LuponMembers({ language = 'bikol', onLanguageChange }) {
-  const [pendingMembers, setPendingMembers] = useState(INITIAL_PENDING);
-  const [members, setMembers] = useState(INITIAL_MEMBERS);
+  const {
+    currentUser,
+    users,
+    cases,
+    pangkatAssignments,
+    updateMemberStatus,
+  } = useBlotTrack();
+
+  const activeBarangay = currentUser?.barangayName || 'Abella';
+  const canManageMembers =
+    !currentUser?.role ||
+    currentUser.role === 'Secretary' ||
+    currentUser.role === 'Chairman';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [statusBanner, setStatusBanner] = useState(null);
+
+  const activeCaseIds = useMemo(() => {
+    return new Set(cases.filter((c) => !c.isArchived).map((c) => c.caseId));
+  }, [cases]);
+
+  const brgyUsers = useMemo(() => {
+    return users.filter(
+      (u) => u.barangayName.toLowerCase() === activeBarangay.toLowerCase()
+    );
+  }, [users, activeBarangay]);
+
+  const pendingMembers = useMemo(() => {
+    return brgyUsers
+      .filter((u) => u.accountStatus === 'Pending')
+      .map((u) => ({
+        userId: u.userId,
+        fullName: u.fullName,
+        mobile: u.mobileNumber,
+        zone: u.positionTitle || 'Zone 1',
+        dateRegistered: formatDisplayDate(u.createdAt),
+        role:
+          u.role === 'Secretary'
+            ? 'Barangay Secretary'
+            : u.role === 'Chairman'
+            ? 'Barangay Chairman'
+            : 'Pangkat Tagapagkasundo',
+      }));
+  }, [brgyUsers]);
+
+  const directoryMembers = useMemo(() => {
+    return brgyUsers
+      .filter((u) => u.accountStatus !== 'Pending')
+      .map((u) => {
+        const assignedCases = pangkatAssignments.filter(
+          (p) => p.userId === u.userId && activeCaseIds.has(p.caseId)
+        ).length;
+
+        return {
+          userId: u.userId,
+          name: u.fullName,
+          role:
+            u.role === 'Secretary'
+              ? 'Barangay Secretary'
+              : u.role === 'Chairman'
+              ? 'Barangay Chairman'
+              : 'Pangkat Tagapagkasundo',
+          address: u.positionTitle || `Brgy. ${activeBarangay}`,
+          mobile: u.mobileNumber,
+          assignedCases,
+          isActive: u.accountStatus === 'Active',
+        };
+      });
+  }, [brgyUsers, pangkatAssignments, activeCaseIds, activeBarangay]);
 
   const content = {
     bikol: {
@@ -89,20 +109,20 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
         'I-verify muna bago tawan nin access sa confidential KP cases.',
       colFullName: 'FULL NAME',
       colMobile: 'MOBILE NUMBER',
-      colZone: 'PUROK / ZONE',
+      colZone: 'POSITION / ZONE',
       colDateReg: 'DATE REGISTERED',
       colRole: 'ASSIGNED ROLE',
       colActions: 'ACTIONS',
       approveBtn: 'Aprubahan',
       rejectBtn: 'Tanggihan',
-      directoryHeading: 'Listahan kan mga Aktibong Miyembro',
+      directoryHeading: 'Listahan kan mga Miyembro',
       registeredCount: (count) => `${count} nakarehistrong Lupon members`,
       searchPlaceholder: 'Hanapon an pangaran, purok, o mobile...',
       filterAll: 'Lahat / All',
       filterActive: 'Aktibo / Active',
       filterInactive: 'Naka-leave / Inactive',
       colMember: 'MEMBER',
-      colAddress: 'ADDRESS',
+      colAddress: 'POSITION / ZONE',
       colActiveCases: 'ACTIVE KP CASES',
       colStatus: 'STATUS',
       assignedCaseSingle: 'assigned case',
@@ -113,12 +133,9 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
       resetFilters: 'I-reset an filter',
       approvedNotice: (name) =>
         `Naaprubahan na si ${name} asin naidagdag sa aktibong lista.`,
-      duplicateNotice: (name) =>
-        `Nasa lista na kan mga miyembro si ${name}.`,
-      rejectedNotice: (name) =>
-        `Tinanggihan an aplikasyon ni ${name}.`,
+      rejectedNotice: (name) => `Tinanggihan an aplikasyon ni ${name}.`,
       activeCasesWarning: (name, count) =>
-        `Dai pwedeng i-deactivate si ${name} mantang igwa pa nin ${count} aktibong KP ${count === 1 ? 'kaso' : 'kaso'}. I-reassign muna an kaso.`,
+        `Dai pwedeng i-deactivate si ${name} mantang igwa pa nin ${count} aktibong KP kaso. I-reassign muna an kaso.`,
       statusUpdatedNotice: (name, isNowActive) =>
         `Na-update an status ni ${name} sa ${isNowActive ? 'Aktibo' : 'Hindi Aktibo'}.`,
     },
@@ -133,20 +150,20 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
         'Verify identity before granting access to confidential KP cases.',
       colFullName: 'FULL NAME',
       colMobile: 'MOBILE NUMBER',
-      colZone: 'PUROK / ZONE',
+      colZone: 'POSITION / ZONE',
       colDateReg: 'DATE REGISTERED',
       colRole: 'ASSIGNED ROLE',
       colActions: 'ACTIONS',
       approveBtn: 'Approve',
       rejectBtn: 'Reject',
-      directoryHeading: 'Active Members Directory',
+      directoryHeading: 'Members Directory',
       registeredCount: (count) => `${count} registered Lupon members`,
       searchPlaceholder: 'Search name, purok, or mobile...',
       filterAll: 'All',
       filterActive: 'Active',
       filterInactive: 'On Leave / Inactive',
       colMember: 'MEMBER',
-      colAddress: 'ADDRESS',
+      colAddress: 'POSITION / ZONE',
       colActiveCases: 'ACTIVE KP CASES',
       colStatus: 'STATUS',
       assignedCaseSingle: 'assigned case',
@@ -157,8 +174,6 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
       resetFilters: 'Reset filters',
       approvedNotice: (name) =>
         `${name} has been approved and added to the active directory.`,
-      duplicateNotice: (name) =>
-        `${name} is already registered in the members directory.`,
       rejectedNotice: (name) =>
         `Registration request for ${name} has been declined.`,
       activeCasesWarning: (name, count) =>
@@ -178,42 +193,17 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
   };
 
   const handleApprove = (pendingItem) => {
-    const alreadyExists = members.some(
-      (m) => m.name.toLowerCase() === pendingItem.fullName.trim().toLowerCase()
-    );
-
-    setPendingMembers((prev) =>
-      prev.filter((item) => item.id !== pendingItem.id)
-    );
-
-    if (alreadyExists) {
-      showBanner('warning', t.duplicateNotice(pendingItem.fullName));
-      return;
-    }
-
-    setMembers((prev) => [
-      ...prev,
-      {
-        id: `approved-${pendingItem.id}`,
-        name: pendingItem.fullName.trim(),
-        role: pendingItem.role,
-        address: pendingItem.zone,
-        mobile: pendingItem.mobile,
-        assignedCases: 0,
-        isActive: true,
-      },
-    ]);
+    updateMemberStatus(pendingItem.userId, 'Active');
     showBanner('success', t.approvedNotice(pendingItem.fullName));
   };
 
   const handleReject = (pendingItem) => {
-    setPendingMembers((prev) =>
-      prev.filter((item) => item.id !== pendingItem.id)
-    );
+    updateMemberStatus(pendingItem.userId, 'Inactive');
     showBanner('success', t.rejectedNotice(pendingItem.fullName));
   };
 
   const handleToggleStatus = (member) => {
+    if (!canManageMembers) return;
     if (member.isActive && member.assignedCases > 0) {
       showBanner(
         'warning',
@@ -223,16 +213,12 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
     }
 
     const nextActive = !member.isActive;
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.id === member.id ? { ...m, isActive: nextActive } : m
-      )
-    );
+    updateMemberStatus(member.userId, nextActive ? 'Active' : 'Inactive');
     showBanner('success', t.statusUpdatedNotice(member.name, nextActive));
   };
 
   const filteredMembers = useMemo(() => {
-    return members.filter((member) => {
+    return directoryMembers.filter((member) => {
       if (statusFilter === 'active' && !member.isActive) return false;
       if (statusFilter === 'inactive' && member.isActive) return false;
 
@@ -246,7 +232,7 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
 
       return true;
     });
-  }, [members, statusFilter, searchQuery]);
+  }, [directoryMembers, statusFilter, searchQuery]);
 
   return (
     <LuponLayout
@@ -279,7 +265,7 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
         )}
 
         {/* Top Pending Approvals Card */}
-        {pendingMembers.length > 0 && (
+        {canManageMembers && pendingMembers.length > 0 && (
           <section
             className="pending-approvals-card"
             aria-labelledby="pendingApprovalsHeading"
@@ -317,7 +303,7 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
             {/* Pending Rows */}
             <div className="pending-table-body">
               {pendingMembers.map((item) => (
-                <div key={item.id} className="pending-table-row">
+                <div key={item.userId} className="pending-table-row">
                   <span className="pending-name-text">{item.fullName}</span>
 
                   <span className="member-mobile-cell">
@@ -369,7 +355,7 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
               {t.directoryHeading}
             </h2>
             <p className="active-members-sub">
-              {t.registeredCount(members.length)}
+              {t.registeredCount(directoryMembers.length)}
             </p>
           </div>
 
@@ -451,7 +437,7 @@ function LuponMembers({ language = 'bikol', onLanguageChange }) {
               </div>
             ) : (
               filteredMembers.map((member) => (
-                <div key={member.id} className="members-table-row">
+                <div key={member.userId} className="members-table-row">
                   <div>
                     <p className="member-name-text">{member.name}</p>
                     <p className="member-role-sub">{member.role}</p>

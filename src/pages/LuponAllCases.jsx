@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   Search,
@@ -12,112 +12,144 @@ import {
 } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
 import NewCaseModal from '../components/NewCaseModal';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponAllCases.css';
 
-const INITIAL_CASES = [
-  {
-    id: '2026-001-001',
-    parties: 'Juan Dela Cruz vs. Pedro Santos',
-    type: 'KP CASE',
-    typeKey: 'kp',
-    nature: 'Collection Sum of Money',
-    isWeekend: true,
-    isPriority: true,
-    submitted: 'Today, 8:42 AM',
-    targetLabel: '2 days left',
-    targetTone: 'peach',
-    targetIcon: 'clock',
-    canConvertToKp: false,
-  },
-  {
-    id: '2026-010-001',
-    parties: 'Mario Reyes',
-    type: 'BLOTTER',
-    typeKey: 'blotter',
-    nature: 'Missing Item',
-    isWeekend: true,
-    isPriority: true,
-    submitted: 'Today, 7:18 AM',
-    targetLabel: 'For certification',
-    targetTone: 'peach',
-    targetIcon: 'doc',
-    canConvertToKp: true,
-  },
-  {
-    id: '2026-010-002',
-    parties: 'Roberto Cruz vs. Daniel Go',
-    type: 'KP CASE',
-    typeKey: 'kp',
-    nature: 'Property Boundary',
-    isWeekend: false,
-    isPriority: false,
-    submitted: 'October 25, 4:32 PM',
-    targetLabel: '4 days left',
-    targetTone: 'green',
-    targetIcon: 'clock',
-    canConvertToKp: false,
-  },
-  {
-    id: '2026-010-003',
-    parties: 'Bless Roma',
-    type: 'BLOTTER',
-    typeKey: 'blotter',
-    nature: 'Noise / Nuisance',
-    isWeekend: false,
-    isPriority: false,
-    submitted: 'October 24, 2:15 PM',
-    targetLabel: 'Verified',
-    targetTone: 'green',
-    targetIcon: 'docCheck',
-    canConvertToKp: true,
-  },
-];
+function formatSubmittedLabel(isoString) {
+  if (!isoString) return 'November 3, 2026';
+  if (isoString.startsWith('2026-11-03')) {
+    const timePart = isoString.slice(11, 16);
+    if (!timePart) return 'Today';
+    const [hStr, mStr] = timePart.split(':');
+    let h = Number(hStr);
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    if (h === 0) h = 12;
+    else if (h > 12) h -= 12;
+    return `Today, ${h}:${mStr} ${suffix}`;
+  }
+  const [y, m, d] = isoString.slice(0, 10).split('-').map(Number);
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  if (!y || !m || !d) return isoString;
+  return `${months[m - 1]} ${d}, ${y}`;
+}
+
+function isWeekendDate(isoString) {
+  if (!isoString) return false;
+  const dt = new Date(isoString.slice(0, 10) + 'T12:00:00');
+  const day = dt.getDay();
+  return day === 0 || day === 6;
+}
+
+function getPartiesLabel(caseRecord) {
+  const cName = caseRecord?.complainants?.[0]?.fullName || 'Complainant';
+  const rName = caseRecord?.respondents?.[0]?.fullName;
+  if (!rName || rName === 'N/A') return cName;
+  return `${cName} vs. ${rName}`;
+}
 
 function LuponAllCases({ language = 'bikol', onLanguageChange }) {
   const navigate = useNavigate();
-  const location = useLocation();
+  const {
+    currentUser,
+    cases,
+    submitComplaint,
+    updateCaseRecord,
+  } = useBlotTrack();
 
-  const [cases, setCases] = useState(INITIAL_CASES);
+  const barangay = currentUser?.barangayName || 'Abella';
+  const canEncodeCases =
+    !currentUser?.role ||
+    currentUser.role === 'Secretary' ||
+    currentUser.role === 'Chairman';
+
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [natureFilter, setNatureFilter] = useState('all');
   const [isNewCaseOpen, setIsNewCaseOpen] = useState(false);
 
-  useEffect(() => {
-    const incomingCase = location.state?.createdCase;
-    if (!incomingCase) return;
+  const brgyCases = useMemo(() => {
+    return cases
+      .filter(
+        (c) =>
+          !c.isArchived &&
+          c.barangayName.toLowerCase() === barangay.toLowerCase()
+      )
+      .map((c) => {
+        const isBlotterOnly =
+          c.reportType === 'blotter' ||
+          c.attentionBadge === 'For certification';
+        const isPriority =
+          c.validationStatus === 'Pending' || Boolean(c.attentionLabel);
 
-    setCases((prev) => {
-      if (prev.some((c) => c.id === incomingCase.id)) return prev;
-      return [
-        {
-          id: incomingCase.id,
-          parties: incomingCase.parties,
-          type: 'KP CASE',
-          typeKey: 'kp',
-          nature: incomingCase.nature,
-          isWeekend: false,
-          isPriority: true,
-          submitted: 'Just now',
-          targetLabel: '15 days left',
-          targetTone: 'green',
-          targetIcon: 'clock',
-          canConvertToKp: false,
-        },
-        ...prev,
-      ];
-    });
-  }, [location.state]);
+        let targetLabel = c.attentionBadge || 'In Mediation';
+        let targetTone = 'green';
+        let targetIcon = 'clock';
+
+        if (c.validationStatus === 'Pending') {
+          targetLabel = c.attentionBadge || 'Pending review';
+          targetTone = 'peach';
+          targetIcon = 'clock';
+        } else if (isBlotterOnly) {
+          targetLabel = c.attentionBadge || 'For certification';
+          targetTone = 'peach';
+          targetIcon = 'doc';
+        } else if (c.caseStatus === 'Conciliation') {
+          targetLabel = 'Conciliation';
+          targetTone = 'green';
+          targetIcon = 'docCheck';
+        } else if (c.caseStatus === 'Active_Mediation') {
+          targetLabel = c.attentionBadge || 'In Mediation';
+          targetTone = 'green';
+          targetIcon = 'docCheck';
+        }
+
+        return {
+          raw: c,
+          caseId: c.caseId,
+          id: c.caseNumber,
+          parties: getPartiesLabel(c),
+          type: isBlotterOnly ? 'BLOTTER' : 'KP CASE',
+          typeKey: isBlotterOnly ? 'blotter' : 'kp',
+          nature: c.incidentType || 'General Complaint',
+          isWeekend: isWeekendDate(c.dateFiled),
+          isPriority,
+          submitted: formatSubmittedLabel(c.dateFiled),
+          targetLabel,
+          targetTone,
+          targetIcon,
+          canConvertToKp: isBlotterOnly && canEncodeCases,
+        };
+      });
+  }, [cases, barangay, canEncodeCases]);
+
+  const priorityCount = brgyCases.filter((c) => c.isPriority).length;
+
+  const availableNatures = useMemo(() => {
+    return Array.from(new Set(brgyCases.map((c) => c.nature))).sort();
+  }, [brgyCases]);
 
   const tabs = [
-    { key: 'all', label: 'Lahat', count: cases.length + 8 },
+    { key: 'all', label: 'Lahat', count: brgyCases.length },
     { key: 'blotter', label: 'Blotter' },
     { key: 'kp', label: 'KP Cases' },
     { key: 'priority', label: 'Priority' },
   ];
 
   const filteredCases = useMemo(() => {
-    return cases.filter((item) => {
+    return brgyCases.filter((item) => {
       if (activeTab === 'blotter' && item.typeKey !== 'blotter') return false;
       if (activeTab === 'kp' && item.typeKey !== 'kp') return false;
       if (activeTab === 'priority' && !item.isPriority) return false;
@@ -128,46 +160,63 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
         const q = searchQuery.toLowerCase();
         const matchesId = item.id.toLowerCase().includes(q);
         const matchesParties = item.parties.toLowerCase().includes(q);
-        if (!matchesId && !matchesParties) return false;
+        const matchesNature = item.nature.toLowerCase().includes(q);
+        if (!matchesId && !matchesParties && !matchesNature) return false;
       }
 
       return true;
     });
-  }, [cases, activeTab, natureFilter, searchQuery]);
+  }, [brgyCases, activeTab, natureFilter, searchQuery]);
+
+  const nextPreviewCaseNumber = `2026-011-${String(cases.length + 1).padStart(
+    3,
+    '0'
+  )}`;
 
   const handleCreateCase = (newRecord) => {
-    setCases((prev) => [
-      {
-        id: newRecord.id,
-        parties: newRecord.parties,
-        type: 'KP CASE',
-        typeKey: 'kp',
-        nature: newRecord.nature,
-        isWeekend: false,
-        isPriority: true,
-        submitted: 'Just now',
-        targetLabel: '15 days left',
-        targetTone: 'green',
-        targetIcon: 'clock',
-        canConvertToKp: false,
-      },
-      ...prev,
-    ]);
+    const parts = (newRecord.parties || '').split(/\s+vs\.?\s+/i);
+    const complainantName = parts[0]?.trim() || 'Walk-In Complainant';
+    const respondentName = parts[1]?.trim() || 'Walk-In Respondent';
+
+    submitComplaint({
+      barangayName: barangay,
+      filingSource: 'Walk_In',
+      reportType: 'kp',
+      incidentType: newRecord.nature,
+      purokZone: 'Zone 1',
+      incidentNarrative: `${newRecord.caseNatureCategory} complaint (${newRecord.nature}) encoded at Barangay ${barangay} Lupon Office.`,
+      reliefSought: 'Amicable settlement before the Lupon.',
+      complainants: [
+        {
+          partyId: Date.now() + 1,
+          fullName: complainantName,
+          mobileNumber: '09170000000',
+          address: `Brgy. ${barangay}, Naga City`,
+        },
+      ],
+      respondents: [
+        {
+          partyId: Date.now() + 2,
+          fullName: respondentName,
+          mobileNumber: '09180000000',
+          address: `Brgy. ${barangay}, Naga City`,
+        },
+      ],
+      evidence: [],
+    });
   };
 
-  const handleConvertToKp = (e, caseId) => {
+  const handleConvertToKp = (e, caseRecord) => {
     e.stopPropagation();
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === caseId
-          ? {
-              ...c,
-              type: 'KP CASE',
-              typeKey: 'kp',
-              canConvertToKp: false,
-            }
-          : c
-      )
+    updateCaseRecord(
+      caseRecord.caseId,
+      {
+        reportType: 'kp',
+        validationStatus: 'Validated',
+        caseStatus: 'Active_Mediation',
+        attentionBadge: 'In Mediation',
+      },
+      `Converted blotter ${caseRecord.id} to Katarungang Pambarangay (KP) case.`
     );
   };
 
@@ -179,15 +228,7 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
   };
 
   return (
-    <LuponLayout
-      language={language}
-      onLanguageChange={onLanguageChange}
-      reportButtonLabel={
-        language === 'bikol'
-          ? 'Mag-report nin Problema sa System'
-          : 'Report a System Problem'
-      }
-    >
+    <LuponLayout language={language} onLanguageChange={onLanguageChange}>
       <div className="all-cases-container">
         {/* Top Date, Page Heading & Encode New Case CTA */}
         <header className="all-cases-header all-cases-header-row">
@@ -197,47 +238,56 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
             <p className="all-cases-subtitle">Lista kan blotter asin KP case.</p>
           </div>
 
-          <button
-            type="button"
-            className="all-cases-encode-btn"
-            onClick={() => setIsNewCaseOpen(true)}
-          >
-            <Plus size={16} strokeWidth={2.4} />
-            <span>
-              {language === 'en'
-                ? 'Encode New Case'
-                : 'Mag-encode nin bagong kaso'}
-            </span>
-          </button>
+          {canEncodeCases && (
+            <button
+              type="button"
+              className="all-cases-encode-btn"
+              onClick={() => setIsNewCaseOpen(true)}
+            >
+              <Plus size={16} strokeWidth={2.4} />
+              <span>
+                {language === 'en'
+                  ? 'Encode New Case'
+                  : 'Mag-encode nin bagong kaso'}
+              </span>
+            </button>
+          )}
         </header>
 
-        {/* Weekend Priority Alert Banner */}
-        <div className="weekend-priority-banner" role="status">
-          <div className="weekend-banner-left">
-            <Bell
-              size={18}
-              strokeWidth={2}
-              className="weekend-banner-icon"
-              aria-hidden="true"
-            />
-            <div>
-              <p className="weekend-banner-title">
-                3 weekend filings an kaipuhan nin priority review
-              </p>
-              <p className="weekend-banner-sub">
-                Na-file Friday hanggang Sunday. Repasuhon muna an mga ini.
-              </p>
+        {/* Priority Alert Banner */}
+        {priorityCount > 0 && (
+          <div className="weekend-priority-banner" role="status">
+            <div className="weekend-banner-left">
+              <Bell
+                size={18}
+                strokeWidth={2}
+                className="weekend-banner-icon"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="weekend-banner-title">
+                  {priorityCount}{' '}
+                  {language === 'en'
+                    ? 'filings require priority review'
+                    : 'na kaso an kaipuhan nin priority review'}
+                </p>
+                <p className="weekend-banner-sub">
+                  {language === 'en'
+                    ? 'Pending verification or approaching Lupon deadline.'
+                    : 'Bagong sumite o harani na an deadline. Repasuhon muna an mga ini.'}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            className="weekend-banner-link"
-            onClick={() => setActiveTab('priority')}
-          >
-            View priority cases
-          </button>
-        </div>
+            <button
+              type="button"
+              className="weekend-banner-link"
+              onClick={() => setActiveTab('priority')}
+            >
+              View priority cases
+            </button>
+          </div>
+        )}
 
         {/* Main Table Card */}
         <section className="cases-card" aria-label="Cases table">
@@ -289,12 +339,11 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
                   onChange={(e) => setNatureFilter(e.target.value)}
                 >
                   <option value="all">Nature</option>
-                  <option value="Collection Sum of Money">
-                    Collection Sum of Money
-                  </option>
-                  <option value="Missing Item">Missing Item</option>
-                  <option value="Property Boundary">Property Boundary</option>
-                  <option value="Noise / Nuisance">Noise / Nuisance</option>
+                  {availableNatures.map((nat) => (
+                    <option key={nat} value={nat}>
+                      {nat}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown
                   size={14}
@@ -317,88 +366,102 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
 
           {/* Case Rows */}
           <div className="cases-table-body">
-            {filteredCases.map((item) => (
-              <div
-                key={item.id}
-                role="button"
-                tabIndex={0}
-                className="cases-table-row"
-                onClick={() =>
-                  navigate(`/lupon-cases/${item.id}`, { state: { caseItem: item } })
-                }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    navigate(`/lupon-cases/${item.id}`, {
-                      state: { caseItem: item },
-                    });
-                  }
-                }}
-              >
-                {/* Col 1: Case & Parties */}
+            {filteredCases.length === 0 ? (
+              <div className="cases-table-row">
                 <div className="case-col-main">
-                  <p className="case-id-text">{item.id}</p>
-                  <p className="case-parties-text">{item.parties}</p>
-                </div>
-
-                {/* Col 2: Type Pill */}
-                <div className="case-col-type">
-                  <span
-                    className={`case-type-pill ${
-                      item.typeKey === 'kp' ? 'is-kp' : 'is-blotter'
-                    }`}
-                  >
-                    {item.type}
-                  </span>
-                </div>
-
-                {/* Col 3: Submitted */}
-                <div className="case-col-submitted">
-                  {item.isWeekend && (
-                    <span className="case-weekend-tag">WEEKEND</span>
-                  )}
-                  <p className="case-submitted-time">{item.submitted}</p>
-                </div>
-
-                {/* Col 4: Target Status Pill + Optional Convert to KP Button */}
-                <div className="case-col-target">
-                  <span
-                    className={`case-target-pill is-${item.targetTone}`}
-                  >
-                    {renderTargetIcon(item.targetIcon)}
-                    <span>{item.targetLabel}</span>
-                  </span>
-
-                  {item.canConvertToKp && (
-                    <button
-                      type="button"
-                      className="convert-kp-btn"
-                      onClick={(e) => handleConvertToKp(e, item.id)}
-                    >
-                      Convert to KP
-                    </button>
-                  )}
-                </div>
-
-                {/* Col 5: Chevron */}
-                <div className="case-col-arrow">
-                  <ChevronRight size={15} strokeWidth={2} />
+                  <p className="case-parties-text">
+                    {language === 'en'
+                      ? 'No matching cases found.'
+                      : 'Mayo nin nahanap na kaso.'}
+                  </p>
                 </div>
               </div>
-            ))}
+            ) : (
+              filteredCases.map((item) => (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  className="cases-table-row"
+                  onClick={() =>
+                    navigate(`/lupon-cases/${item.id}`, {
+                      state: { caseItem: item },
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(`/lupon-cases/${item.id}`, {
+                        state: { caseItem: item },
+                      });
+                    }
+                  }}
+                >
+                  {/* Col 1: Case & Parties */}
+                  <div className="case-col-main">
+                    <p className="case-id-text">{item.id}</p>
+                    <p className="case-parties-text">{item.parties}</p>
+                  </div>
+
+                  {/* Col 2: Type Pill */}
+                  <div className="case-col-type">
+                    <span
+                      className={`case-type-pill ${
+                        item.typeKey === 'kp' ? 'is-kp' : 'is-blotter'
+                      }`}
+                    >
+                      {item.type}
+                    </span>
+                  </div>
+
+                  {/* Col 3: Submitted */}
+                  <div className="case-col-submitted">
+                    {item.isWeekend && (
+                      <span className="case-weekend-tag">WEEKEND</span>
+                    )}
+                    <p className="case-submitted-time">{item.submitted}</p>
+                  </div>
+
+                  {/* Col 4: Target Status Pill + Optional Convert to KP Button */}
+                  <div className="case-col-target">
+                    <span
+                      className={`case-target-pill is-${item.targetTone}`}
+                    >
+                      {renderTargetIcon(item.targetIcon)}
+                      <span>{item.targetLabel}</span>
+                    </span>
+
+                    {item.canConvertToKp && (
+                      <button
+                        type="button"
+                        className="convert-kp-btn"
+                        onClick={(e) => handleConvertToKp(e, item)}
+                      >
+                        Convert to KP
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Col 5: Chevron */}
+                  <div className="case-col-arrow">
+                    <ChevronRight size={15} strokeWidth={2} />
+                  </div>
+                </div>
+              ))
+            )}
           </div>
 
           {/* Pagination Footer */}
           <div className="cases-pagination-bar">
             <span className="cases-showing-text">
-              Showing 1–{filteredCases.length} of {cases.length + 8} cases
+              Showing 1–{filteredCases.length} of {brgyCases.length} cases
             </span>
 
             <div className="cases-page-controls">
               <button type="button" className="cases-page-btn" disabled>
                 Previous
               </button>
-              <button type="button" className="cases-page-btn">
+              <button type="button" className="cases-page-btn" disabled>
                 Next
               </button>
             </div>
@@ -411,6 +474,8 @@ function LuponAllCases({ language = 'bikol', onLanguageChange }) {
         isOpen={isNewCaseOpen}
         onClose={() => setIsNewCaseOpen(false)}
         onSubmitCase={handleCreateCase}
+        caseNumber={nextPreviewCaseNumber}
+        dateFiled="November 3, 2026"
         language={language}
       />
     </LuponLayout>

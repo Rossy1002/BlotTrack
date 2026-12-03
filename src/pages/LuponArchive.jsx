@@ -2,71 +2,92 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText, Search, Calendar, Eye } from 'lucide-react';
 import LuponLayout from '../components/LuponLayout';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponArchive.css';
 
-const ARCHIVED_RECORDS = [
-  {
-    id: '2025-006-018',
-    nature: 'Collection Sum of Money',
-    caseType: 'KP Case',
-    parties: 'Lorna Reyes vs. Mila Cruz',
-    dateClosed: 'December 18, 2025',
-    monthKey: '2025-12',
-    secretary: 'Maria Reyes',
-    actionTaken: 'Mediated',
-    actionTone: 'green',
-  },
-  {
-    id: '2025-006-019',
-    nature: 'Nawawalang Gamit',
-    caseType: 'Blotter',
-    parties: 'Rogelio Santos',
-    dateClosed: 'November 7, 2025',
-    monthKey: '2025-11',
-    secretary: 'Maria Reyes',
-    actionTaken: 'Certified',
-    actionTone: 'blue',
-  },
-  {
-    id: '2025-006-020',
-    nature: 'Property Boundary',
-    caseType: 'KP Case',
-    parties: 'Alma Flores vs. Jose Lim',
-    dateClosed: 'August 22, 2025',
-    monthKey: '2025-08',
-    secretary: 'Lourdes Garcia',
-    actionTaken: 'Escalated to CFA',
-    actionTone: 'peach',
-  },
-  {
-    id: '2025-006-021',
-    nature: 'Away-Kapitbahay',
-    caseType: 'KP Case',
-    parties: 'Teresa Ramos vs. Allan Go',
-    dateClosed: 'June 14, 2025',
-    monthKey: '2025-06',
-    secretary: 'Lourdes Garcia',
-    actionTaken: 'Mediated',
-    actionTone: 'green',
-  },
-  {
-    id: '2025-006-022',
-    nature: 'Damage to Property',
-    caseType: 'Blotter',
-    parties: 'Nestor Diaz',
-    dateClosed: 'October 3, 2025',
-    monthKey: '2025-10',
-    secretary: 'Ricardo Luna',
-    actionTaken: 'Certified',
-    actionTone: 'blue',
-  },
-];
+function formatDisplayDate(isoString) {
+  if (!isoString) return 'November 3, 2026';
+  const [y, m, d] = isoString.slice(0, 10).split('-').map(Number);
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  if (!y || !m || !d) return isoString;
+  return `${months[m - 1]} ${d}, ${y}`;
+}
+
+function getPartiesLabel(caseRecord) {
+  const cName = caseRecord?.complainants?.[0]?.fullName || 'Complainant';
+  const rName = caseRecord?.respondents?.[0]?.fullName;
+  if (!rName || rName === 'N/A') return cName;
+  return `${cName} vs. ${rName}`;
+}
 
 function LuponArchive({ language = 'bikol', onLanguageChange }) {
+  const { currentUser, cases, users } = useBlotTrack();
+  const activeBarangay = currentUser?.barangayName || 'Abella';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('all');
   const [showDateMenu, setShowDateMenu] = useState(false);
+
+  const userMap = useMemo(() => {
+    const map = new Map();
+    users.forEach((u) => map.set(u.userId, u.fullName));
+    return map;
+  }, [users]);
+
+  const archivedRecords = useMemo(() => {
+    return cases
+      .filter(
+        (c) =>
+          c.isArchived &&
+          c.barangayName.toLowerCase() === activeBarangay.toLowerCase()
+      )
+      .map((c) => {
+        const isBlotter = c.reportType === 'blotter';
+        const closedIso = c.archivedAt || c.dateFiled || '2026-11-03';
+        let actionTaken = 'Settled';
+        let actionTone = 'green';
+
+        if (c.caseStatus === 'CFA_Issued') {
+          actionTaken = 'Escalated to CFA';
+          actionTone = 'peach';
+        } else if (c.caseStatus === 'Dismissed') {
+          actionTaken = 'Dismissed';
+          actionTone = 'blue';
+        } else if (isBlotter) {
+          actionTaken = 'Certified';
+          actionTone = 'blue';
+        } else {
+          actionTaken = 'Mediated / Settled';
+          actionTone = 'green';
+        }
+
+        return {
+          id: c.caseNumber,
+          nature: c.incidentType || 'Barangay Case',
+          caseType: isBlotter ? 'Blotter' : 'KP Case',
+          parties: getPartiesLabel(c),
+          dateClosed: formatDisplayDate(closedIso),
+          yearStr: closedIso.slice(0, 4),
+          secretary: userMap.get(c.handledByUserId) || 'Maria Reyes',
+          actionTaken,
+          actionTone,
+        };
+      });
+  }, [cases, activeBarangay, userMap]);
 
   const content = {
     bikol: {
@@ -138,12 +159,12 @@ function LuponArchive({ language = 'bikol', onLanguageChange }) {
   ];
 
   const filteredRecords = useMemo(() => {
-    return ARCHIVED_RECORDS.filter((record) => {
+    return archivedRecords.filter((record) => {
       if (typeFilter !== 'All' && record.caseType !== typeFilter) {
         return false;
       }
 
-      if (yearFilter !== 'all' && !record.dateClosed.includes(yearFilter)) {
+      if (yearFilter !== 'all' && record.yearStr !== yearFilter) {
         return false;
       }
 
@@ -169,7 +190,7 @@ function LuponArchive({ language = 'bikol', onLanguageChange }) {
 
       return true;
     });
-  }, [searchQuery, typeFilter, yearFilter]);
+  }, [archivedRecords, searchQuery, typeFilter, yearFilter]);
 
   const handleClearFilters = () => {
     setSearchQuery('');
@@ -265,7 +286,7 @@ function LuponArchive({ language = 'bikol', onLanguageChange }) {
 
                 {showDateMenu && (
                   <div className="archive-date-popover" role="listbox">
-                    {['all', '2025', '2024'].map((yr) => (
+                    {['all', '2026', '2025'].map((yr) => (
                       <button
                         key={yr}
                         type="button"

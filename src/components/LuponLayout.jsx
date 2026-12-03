@@ -8,22 +8,63 @@ import {
   Settings,
   LogOut,
   Eye,
-  MessageSquareWarning,
   ChevronUp,
   ChevronDown,
   ShieldCheck,
 } from 'lucide-react';
+import blotTrackLogoImg from '../assets/BlotTrack 1.png';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponLayout.css';
+
+function getInitials(fullName) {
+  if (!fullName) return 'BT';
+  const cleaned = fullName.replace(/^(Hon\.|Atty\.|Dra\.|Kagawad)\s+/i, '');
+  const parts = cleaned.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatStaffRole(role) {
+  const map = {
+    Secretary: 'Barangay Secretary',
+    Chairman: 'Barangay Chairman',
+    Pangkat_Member: 'Pangkat Member',
+  };
+  return map[role] || role || 'Lupon Staff';
+}
 
 function LuponLayout({
   children,
   language = 'bikol',
   onLanguageChange,
   barangay = 'Abella',
-  reportButtonLabel,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { currentUser, cases, hearings, users, logoutStaff } = useBlotTrack();
+
+  const activeBarangay = currentUser?.barangayName || barangay || 'Abella';
+  const displayName = currentUser?.fullName || 'Maria Reyes';
+  const displayRole = formatStaffRole(currentUser?.role || 'Secretary');
+  const displayInitials = getInitials(displayName);
+
+  const brgyCases = cases.filter(
+    (c) => c.barangayName.toLowerCase() === activeBarangay.toLowerCase()
+  );
+  const brgyCaseIds = new Set(brgyCases.map((c) => c.caseId));
+  const brgyCaseNumbers = new Set(brgyCases.map((c) => c.caseNumber));
+
+  const activeCaseCount = brgyCases.filter((c) => !c.isArchived).length;
+  const scheduledHearingCount = hearings.filter(
+    (h) =>
+      h.hearingStatus === 'Scheduled' &&
+      (brgyCaseIds.has(h.caseId) || brgyCaseNumbers.has(h.caseNumber))
+  ).length;
+  const pendingMemberCount = users.filter(
+    (u) =>
+      u.barangayName.toLowerCase() === activeBarangay.toLowerCase() &&
+      u.accountStatus === 'Pending'
+  ).length;
 
   const isSettingsRoute = location.pathname.startsWith('/lupon-settings');
   const [settingsExpanded, setSettingsExpanded] = useState(isSettingsRoute);
@@ -44,19 +85,19 @@ function LuponLayout({
       path: '/lupon-cases',
       label: 'All Cases',
       icon: FileText,
-      badge: 12,
+      badge: activeCaseCount,
     },
     {
       path: '/lupon-hearings',
       label: 'Hearings',
       icon: Calendar,
-      badge: 8,
+      badge: scheduledHearingCount,
     },
     {
       path: '/lupon-members',
       label: 'Lupon Members',
       icon: Users,
-      badge: 2,
+      badge: pendingMemberCount > 0 ? pendingMemberCount : undefined,
     },
   ];
 
@@ -79,7 +120,8 @@ function LuponLayout({
   ];
 
   const handleSignOut = () => {
-    navigate('/lupon-login');
+    logoutStaff();
+    navigate('/lupon-login', { replace: true });
   };
 
   const handleSettingsClick = () => {
@@ -90,12 +132,6 @@ function LuponLayout({
       setSettingsExpanded((prev) => !prev);
     }
   };
-
-  const floatingLabel =
-    reportButtonLabel ||
-    (language === 'bikol'
-      ? 'Mag-report nin Problema sa System'
-      : 'Report a System Problem');
 
   return (
     <div
@@ -108,25 +144,14 @@ function LuponLayout({
         <div className="lupon-topbar-left">
           <Link to="/lupon-dashboard" className="lupon-brand">
             <img
-              src="/blottrack-logo.png"
+              src={blotTrackLogoImg}
               alt="BlotTrack Seal"
               className="lupon-brand-seal"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                e.currentTarget.nextSibling.style.display = 'flex';
-              }}
             />
-            <span
-              className="lupon-brand-seal-fallback"
-              style={{ display: 'none' }}
-              aria-hidden="true"
-            >
-              BT
-            </span>
             <div className="lupon-brand-text">
               <span className="lupon-brand-name">BlotTrack</span>
               <span className="lupon-brand-sub">
-                BRGY. {barangay.toUpperCase()}, NAGA CITY
+                BRGY. {activeBarangay.toUpperCase()}, NAGA CITY
               </span>
             </div>
           </Link>
@@ -187,12 +212,12 @@ function LuponLayout({
           <div className="lupon-user-chip">
             {!isSettingsRoute && (
               <div className="lupon-user-avatar" aria-hidden="true">
-                MR
+                {displayInitials}
               </div>
             )}
             <div className="lupon-user-meta">
-              <span className="lupon-user-name">Maria Reyes</span>
-              <span className="lupon-user-role">Barangay Secretary</span>
+              <span className="lupon-user-name">{displayName}</span>
+              <span className="lupon-user-role">{displayRole}</span>
             </div>
           </div>
         </div>
@@ -288,16 +313,6 @@ function LuponLayout({
 
         <main className="lupon-workspace-main">{children}</main>
       </div>
-
-      {/* Floating Bottom-Right Help Pill */}
-      <button
-        type="button"
-        className="lupon-floating-report-btn"
-        onClick={() => console.log('Report system problem clicked')}
-      >
-        <MessageSquareWarning size={16} strokeWidth={2} />
-        <span>{floatingLabel}</span>
-      </button>
     </div>
   );
 }

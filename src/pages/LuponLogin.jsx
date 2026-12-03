@@ -1,37 +1,11 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { useBlotTrack } from '../context/BlotTrackContext';
+import { NAGA_BARANGAYS } from '../data/demoConfig';
 import './LuponLogin.css';
 
-const NAGA_BARANGAYS = [
-  'Abella',
-  'Bagumbayan Norte',
-  'Bagumbayan Sur',
-  'Balatas',
-  'Calauag',
-  'Cararayan',
-  'Carolina',
-  'Concepcion Grande',
-  'Concepcion Pequeña',
-  'Dayangdang',
-  'Del Rosario',
-  'Dinaga',
-  'Igualdad Interior',
-  'Lerma',
-  'Liboton',
-  'Mabolo',
-  'Pacol',
-  'Panicuason',
-  'Peñafrancia',
-  'Sabang',
-  'San Felipe',
-  'San Francisco',
-  'San Isidro',
-  'Santa Cruz',
-  'Tabuco',
-  'Tinago',
-  'Triangulo',
-];
+const BARANGAY_NAMES = NAGA_BARANGAYS.map((b) => b.barangayName);
 
 function normalizePhSubscriberNumber(rawValue) {
   const compact = rawValue.replace(/[\s\-()]/g, '');
@@ -45,8 +19,13 @@ function normalizePhSubscriberNumber(rawValue) {
 function LuponLogin({ language = 'bikol' }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { currentUser, loginStaff } = useBlotTrack();
 
-  const initialBarangay = NAGA_BARANGAYS.includes(location.state?.barangay)
+  if (currentUser) {
+    return <Navigate to="/lupon-dashboard" replace />;
+  }
+
+  const initialBarangay = BARANGAY_NAMES.includes(location.state?.barangay)
     ? location.state.barangay
     : 'Abella';
 
@@ -55,6 +34,7 @@ function LuponLogin({ language = 'bikol' }) {
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [errors, setErrors] = useState({});
+  const [authError, setAuthError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const content = {
@@ -111,6 +91,7 @@ function LuponLogin({ language = 'bikol' }) {
   const handlePinChange = (e) => {
     const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 4);
     setPin(digitsOnly);
+    setAuthError('');
     if (errors.pin) {
       setErrors((prev) => ({ ...prev, pin: undefined }));
     }
@@ -119,7 +100,7 @@ function LuponLogin({ language = 'bikol' }) {
   const validateForm = () => {
     const nextErrors = {};
 
-    if (!NAGA_BARANGAYS.includes(barangay)) {
+    if (!BARANGAY_NAMES.includes(barangay)) {
       nextErrors.barangay = t.barangayInvalid;
     }
 
@@ -150,23 +131,31 @@ function LuponLogin({ language = 'bikol' }) {
     }
 
     setErrors({});
+    setAuthError('');
     setIsSubmitting(true);
 
     const normalizedSubscriber = normalizePhSubscriberNumber(
       mobileNumber.trim()
     );
 
-    navigate('/lupon-dashboard', {
-      state: {
-        barangay,
-        mobileNumber: `+63${normalizedSubscriber}`,
-      },
+    const result = loginStaff({
+      barangayName: barangay,
+      mobileNumber: normalizedSubscriber,
+      pin,
     });
+
+    if (!result.ok) {
+      setAuthError(result.error);
+      setIsSubmitting(false);
+      return;
+    }
+
+    const destination = location.state?.from?.pathname || '/lupon-dashboard';
+    navigate(destination, { replace: true });
   };
 
   return (
     <main className="lupon-auth-page">
-      {/* Subtle Concentric Blue Halo */}
       <div className="lupon-auth-halo" aria-hidden="true" />
 
       <section className="lupon-auth-card" aria-labelledby="luponLoginHeading">
@@ -176,8 +165,13 @@ function LuponLogin({ language = 'bikol' }) {
         </h1>
         <p className="lupon-auth-subtitle">{t.subtitle}</p>
 
+        {authError && (
+          <p className="lupon-error-text" role="alert" style={{ marginBottom: '12px' }}>
+            {authError}
+          </p>
+        )}
+
         <form className="lupon-auth-form" onSubmit={handleSubmit} noValidate>
-          {/* Barangay Select */}
           <div className="lupon-field">
             <label htmlFor="luponBarangay" className="lupon-label">
               {t.barangayLabel}
@@ -195,12 +189,13 @@ function LuponLogin({ language = 'bikol' }) {
                 value={barangay}
                 onChange={(e) => {
                   setBarangay(e.target.value);
+                  setAuthError('');
                   if (errors.barangay) {
                     setErrors((prev) => ({ ...prev, barangay: undefined }));
                   }
                 }}
               >
-                {NAGA_BARANGAYS.map((brgy) => (
+                {BARANGAY_NAMES.map((brgy) => (
                   <option key={brgy} value={brgy}>
                     {brgy}
                   </option>
@@ -224,7 +219,6 @@ function LuponLogin({ language = 'bikol' }) {
             )}
           </div>
 
-          {/* Registered Mobile Number */}
           <div className="lupon-field">
             <label htmlFor="luponMobile" className="lupon-label">
               {t.mobileLabel}
@@ -248,6 +242,7 @@ function LuponLogin({ language = 'bikol' }) {
                 value={mobileNumber}
                 onChange={(e) => {
                   setMobileNumber(e.target.value);
+                  setAuthError('');
                   if (errors.mobileNumber) {
                     setErrors((prev) => ({ ...prev, mobileNumber: undefined }));
                   }
@@ -265,7 +260,6 @@ function LuponLogin({ language = 'bikol' }) {
             )}
           </div>
 
-          {/* 4-digit Security PIN */}
           <div className="lupon-field">
             <label htmlFor="luponPin" className="lupon-label">
               {t.pinLabel}
@@ -305,7 +299,6 @@ function LuponLogin({ language = 'bikol' }) {
             )}
           </div>
 
-          {/* Sign In Button */}
           <button
             type="submit"
             className="lupon-primary-btn"
@@ -316,19 +309,16 @@ function LuponLogin({ language = 'bikol' }) {
           </button>
         </form>
 
-        {/* Forgot Password Link */}
         <div className="lupon-forgot-row">
           <Link to="/lupon-forgot-password" className="lupon-forgot-link">
             {t.forgotLink}
           </Link>
         </div>
 
-        {/* New User Divider */}
         <div className="lupon-divider-row">
           <span className="lupon-divider-text">{t.newUserDivider}</span>
         </div>
 
-        {/* Register Account Outlined Button */}
         <Link to="/lupon-register" className="lupon-secondary-btn">
           {t.registerBtn}
         </Link>

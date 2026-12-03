@@ -1,45 +1,19 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, ChevronDown } from 'lucide-react';
+import { NAGA_BARANGAYS } from '../data/demoConfig';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './TrackCase.css';
-
-const NAGA_BARANGAYS = [
-  'Abella',
-  'Bagumbayan Norte',
-  'Bagumbayan Sur',
-  'Balatas',
-  'Calauag',
-  'Cararayan',
-  'Carolina',
-  'Concepcion Grande',
-  'Concepcion Pequeña',
-  'Dayangdang',
-  'Del Rosario',
-  'Dinaga',
-  'Igualdad Interior',
-  'Lerma',
-  'Liboton',
-  'Mabolo',
-  'Pacol',
-  'Panicuason',
-  'Peñafrancia',
-  'Sabang',
-  'San Felipe',
-  'San Francisco',
-  'San Isidro',
-  'Santa Cruz',
-  'Tabuco',
-  'Tinago',
-  'Triangulo',
-];
 
 const CASE_NUMBER_PATTERN = /^\d{4}-\d{3}-\d{3}$/;
 
 function TrackCase({ language = 'bikol' }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { cases } = useBlotTrack();
 
-  const initialBarangay = NAGA_BARANGAYS.includes(location.state?.barangay)
+  const barangayNames = NAGA_BARANGAYS.map((b) => b.barangayName);
+  const initialBarangay = barangayNames.includes(location.state?.barangay)
     ? location.state.barangay
     : 'Abella';
 
@@ -66,6 +40,8 @@ function TrackCase({ language = 'bikol' }) {
       caseNumberRequired: 'Kinakaipuhan an Case number (e.g. 2026-011-001).',
       caseNumberInvalid:
         'Maglagay nin tamang format kan Case number (e.g. 2026-011-001).',
+      caseNotFound:
+        'Mayo nin nahanap na kaso na may siring na Case number sa napiling Barangay. Siguraduhon na tama an numero.',
     },
     en: {
       back: 'Back',
@@ -82,6 +58,8 @@ function TrackCase({ language = 'bikol' }) {
       caseNumberRequired: 'Case number is required (e.g. 2026-011-001).',
       caseNumberInvalid:
         'Enter a valid Case number format (e.g. 2026-011-001).',
+      caseNotFound:
+        'No record found with that Case number in the selected Barangay. Please double-check your entry.',
     },
   };
 
@@ -90,7 +68,7 @@ function TrackCase({ language = 'bikol' }) {
   const validateForm = () => {
     const nextErrors = {};
 
-    if (!NAGA_BARANGAYS.includes(barangay)) {
+    if (!barangayNames.includes(barangay)) {
       nextErrors.barangay = t.barangayInvalid;
     }
 
@@ -114,13 +92,25 @@ function TrackCase({ language = 'bikol' }) {
       return;
     }
 
+    const trimmedCase = caseNumber.trim();
+    const matchedCase = cases.find(
+      (c) =>
+        c.barangayName.toLowerCase() === barangay.toLowerCase() &&
+        c.caseNumber.toLowerCase() === trimmedCase.toLowerCase()
+    );
+
+    if (!matchedCase) {
+      setErrors({ caseNumber: t.caseNotFound });
+      return;
+    }
+
     setErrors({});
     setIsSubmitting(true);
 
     navigate('/track-case/status', {
       state: {
-        barangay,
-        caseNumber: caseNumber.trim(),
+        barangay: matchedCase.barangayName,
+        caseNumber: matchedCase.caseNumber,
       },
     });
   };
@@ -175,7 +165,7 @@ function TrackCase({ language = 'bikol' }) {
                     }
                   }}
                 >
-                  {NAGA_BARANGAYS.map((brgy) => (
+                  {barangayNames.map((brgy) => (
                     <option key={brgy} value={brgy}>
                       {brgy}
                     </option>
