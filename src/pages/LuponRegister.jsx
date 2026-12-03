@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronDown } from 'lucide-react';
+import { useBlotTrack } from '../context/BlotTrackContext';
 import './LuponRegister.css';
 
 const NAGA_BARANGAYS = [
@@ -35,9 +36,8 @@ const NAGA_BARANGAYS = [
 
 const LUPON_POSITIONS = [
   'Secretary',
-  'Punong Barangay / Lupon Chairman',
-  'Lupon Member',
-  'Pangkat Secretary',
+  'Chairman',
+  'Pangkat Member',
 ];
 
 function normalizePhSubscriberNumber(rawValue) {
@@ -51,6 +51,7 @@ function normalizePhSubscriberNumber(rawValue) {
 
 function LuponRegister({ language = 'bikol' }) {
   const navigate = useNavigate();
+  const { showToast } = useBlotTrack();
 
   const [formData, setFormData] = useState({
     barangay: 'Abella',
@@ -90,6 +91,10 @@ function LuponRegister({ language = 'bikol' }) {
       positionInvalid: 'Pumili nin tamang Position sa lista.',
       declarationRequired:
         'Markahan muna an sertipikasyon bago isumite an registration.',
+      toastCautionTitle: 'Suri-on an Registration Form',
+      toastSuccessTitle: 'Naipadara na an Registration',
+      toastSuccessMessage: (name, brgy) =>
+        `Naisumite na an aplikasyon ni ${name} para sa Brgy. ${brgy}.`,
     },
     en: {
       backToLogin: 'Back to login',
@@ -118,6 +123,10 @@ function LuponRegister({ language = 'bikol' }) {
       positionInvalid: 'Please select a valid Position from the list.',
       declarationRequired:
         'Please check the authorization certification box before submitting.',
+      toastCautionTitle: 'Check Registration Form',
+      toastSuccessTitle: 'Registration Submitted',
+      toastSuccessMessage: (name, brgy) =>
+        `Registration request for ${name} (Brgy. ${brgy}) has been submitted.`,
     },
   };
 
@@ -177,20 +186,38 @@ function LuponRegister({ language = 'bikol' }) {
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      const firstError =
+        validationErrors.barangay ||
+        validationErrors.fullName ||
+        validationErrors.mobileNumber ||
+        validationErrors.position ||
+        validationErrors.isAuthorized;
+      showToast({
+        variant: 'caution',
+        title: t.toastCautionTitle,
+        message: firstError,
+      });
       return;
     }
 
     setErrors({});
     setIsSubmitting(true);
 
+    const trimmedName = formData.fullName.trim();
     const normalizedSubscriber = normalizePhSubscriberNumber(
       formData.mobileNumber.trim()
     );
 
+    showToast({
+      variant: 'success',
+      title: t.toastSuccessTitle,
+      message: t.toastSuccessMessage(trimmedName, formData.barangay),
+    });
+
     navigate('/lupon-register/submitted', {
       state: {
         registeredBarangay: formData.barangay,
-        registeredFullName: formData.fullName.trim(),
+        registeredFullName: trimmedName,
         registeredMobile: `+63${normalizedSubscriber}`,
         registeredPosition: formData.position,
       },

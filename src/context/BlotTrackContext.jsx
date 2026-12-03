@@ -1,26 +1,100 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { DEMO_NOW_ISO, STORAGE_KEY } from '../data/demoConfig';
 import { createInitialSeedState } from '../data/seedData';
+import ToastNotification from '../components/ToastNotification';
 
 const BlotTrackContext = createContext(null);
+const KP_MEDIATION_DAYS = 15;
+
+
+export function computeStatutoryKpStatus(caseRecord, referenceIso = DEMO_NOW_ISO) {
+  if (!caseRecord) return 'Pending';
+
+  // 1. Terminal or pre-validation states take precedence
+  if (
+    caseRecord.validationStatus === 'Rejected' ||
+    caseRecord.caseStatus === 'Rejected'
+  ) {
+    return 'Rejected';
+  }
+  if (['Settled', 'CFA_Issued', 'Dismissed'].includes(caseRecord.caseStatus)) {
+    return caseRecord.caseStatus;
+  }
+  if (caseRecord.validationStatus === 'Pending') {
+    return 'Pending';
+  }
+  if (caseRecord.reportType === 'blotter') {
+    return 'Blotter_Recorded';
+  }
+
+  // 2. Explicit Arbitration Agreement by both parties
+  if (caseRecord.isArbitrationAgreed || caseRecord.caseStatus === 'Arbitration') {
+    return 'Arbitration';
+  }
+
+  // 3. Calculate elapsed calendar days under RA 7160 statutory timeline
+  const startIso = (
+    caseRecord.validatedAt ||
+    caseRecord.dateFiled ||
+    referenceIso
+  ).slice(0, 10);
+  const nowIso = referenceIso.slice(0, 10);
+  const startMs = Date.parse(`${startIso}T00:00:00Z`);
+  const nowMs = Date.parse(`${nowIso}T00:00:00Z`);
+  const elapsedDays = Math.max(
+    0,
+    Math.floor((nowMs - startMs) / (1000 * 60 * 60 * 24))
+  );
+
+  // Days 0–15: Punong Barangay Mediation; Day 16+: Auto-escalates to Pangkat Conciliation
+  if (elapsedDays > KP_MEDIATION_DAYS) {
+    return 'Conciliation';
+  }
+
+  return 'Active_Mediation';
+}
+
+function normalizeCasesWithStatutoryTimeline(casesList = []) {
+  return casesList.map((c) => ({
+    ...c,
+    caseStatus: computeStatutoryKpStatus(c),
+  }));
+}
 
 function loadPersistedState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSeedState();
+    if (!raw) {
+      const seed = createInitialSeedState();
+      return {
+        ...seed,
+        cases: normalizeCasesWithStatutoryTimeline(seed.cases),
+      };
+    }
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.cases) || !Array.isArray(parsed.users)) {
-      return createInitialSeedState();
+      const seed = createInitialSeedState();
+      return {
+        ...seed,
+        cases: normalizeCasesWithStatutoryTimeline(seed.cases),
+      };
     }
-    return parsed;
+    return {
+      ...parsed,
+      cases: normalizeCasesWithStatutoryTimeline(parsed.cases),
+    };
   } catch {
-    return createInitialSeedState();
+    const seed = createInitialSeedState();
+    return {
+      ...seed,
+      cases: normalizeCasesWithStatutoryTimeline(seed.cases),
+    };
   }
 }
 
 export function BlotTrackProvider({ children }) {
   const [state, setState] = useState(loadPersistedState);
-
+  const [toast, setToast] = useState(null);
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -29,7 +103,10 @@ export function BlotTrackProvider({ children }) {
     }
   }, [state]);
 
-  const appendAudit = (prev, { userId, actorName, targetTable, targetRecordId, actionType, actionDetails }) => [
+  const appendAudit = (
+    prev,
+    { userId, actorName, targetTable, targetRecordId, actionType, actionDetails }
+  ) => [
     {
       auditId: Date.now() + Math.floor(Math.random() * 1000),
       userId: userId || prev.currentUser?.userId || 0,
@@ -42,9 +119,20 @@ export function BlotTrackProvider({ children }) {
     },
     ...prev.auditLogs,
   ];
+const showToast = (options) => {
+    setToast(
+      typeof options === 'string'
+        ? { variant: 'success', message: options }
+        : options
+    );
+  };
 
+  const dismissToast = () => {
+    setToast(null);
+  };
+  
   // 1. Simulated Staff Authentication
-const loginStaff = ({ barangayName, mobileNumber, pin }) => {
+  const loginStaff = ({ barangayName, mobileNumber, pin }) => {
     const cleanSubscriber = mobileNumber.replace(/\D/g, '').slice(-10);
     const matched = state.users.find((u) => {
       const userSubscriber = u.mobileNumber.replace(/\D/g, '').slice(-10);
@@ -148,7 +236,7 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
     return { ok: true, user: newUser };
   };
 
-  // 3. Submit Complaint (Resident Online or Secretary Walk-In)
+  // 3. Submit Complaint (Resident Online or Secretary Walk-In — Defaults to Pending)
   const submitComplaint = (complaintData) => {
     const brgy =
       state.barangays.find((b) => b.barangayName === complaintData.barangayName) ||
@@ -157,29 +245,53 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
     const seq = String(state.cases.length + 1).padStart(3, '0');
     const caseNumber = `2026-011-${seq}`;
     const isWalkIn = complaintData.filingSource === 'Walk_In';
+    const reportType =
+      complaintData.reportType === 'blotter' ? 'blotter' : 'kp';
+    const isBlotter = reportType === 'blotter';
 
-    const newCase = {
+    const draftCase = {
       caseId: Date.now(),
       caseNumber,
       barangayId: brgy.barangayId,
       barangayName: brgy.barangayName,
       handledByUserId: isWalkIn ? state.currentUser?.userId || 1 : null,
       filingSource: isWalkIn ? 'Walk_In' : 'Online',
+      reportType,
       incidentType: complaintData.incidentType,
+      caseNatureCategory: complaintData.caseNatureCategory || null,
       purokZone: complaintData.purokZone || 'Zone 1',
       incidentDatetime: complaintData.incidentDatetime || DEMO_NOW_ISO,
       incidentNarrative: complaintData.incidentNarrative,
-      reliefSought: complaintData.reliefSought || 'Amicable settlement before the Lupon.',
-      validationStatus: isWalkIn ? 'Validated' : 'Pending',
+      reliefSought:
+        complaintData.reliefSought ||
+        (isBlotter
+          ? 'Recorded for barangay blotter documentation.'
+          : 'Amicable settlement before the Lupon.'),
+      validationStatus:
+        complaintData.validationStatus || (isWalkIn ? 'Validated' : 'Pending'),
       caseStatus: isWalkIn ? 'Active_Mediation' : 'Pending',
-      attentionLabel: isWalkIn ? null : 'Review new submission',
-      attentionBadge: isWalkIn ? null : 'Due today',
-      isArchived: false,
+      validatedAt: isWalkIn ? DEMO_NOW_ISO : null,
+      isArbitrationAgreed: false,
+      attentionLabel: isWalkIn ? null : 'Review new online submission',
+      attentionBadge:
+        complaintData.attentionBadge ||
+        (isWalkIn
+          ? isBlotter
+            ? 'For certification'
+            : 'In Mediation'
+          : isBlotter
+            ? 'For certification'
+            : 'Pending validation'),
       archivedAt: null,
       dateFiled: DEMO_NOW_ISO,
       complainants: complaintData.complainants,
       respondents: complaintData.respondents,
       evidence: complaintData.evidence || [],
+    };
+
+    const newCase = {
+      ...draftCase,
+      caseStatus: computeStatutoryKpStatus(draftCase),
     };
 
     const primaryMobile = newCase.complainants?.[0]?.mobileNumber;
@@ -213,31 +325,63 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
     return newCase;
   };
 
-  // 4. Update Case Validation / Status / Archive
+  // 4. Update Case Validation / Disposition / Archive (Stage Auto-Assigned by Statutory Timeline)
   const updateCaseRecord = (caseId, updates, auditNote) => {
     setState((prev) => {
       const updatedCases = prev.cases.map((c) => {
         if (c.caseId !== caseId) return c;
-        const nextStatus = updates.caseStatus ?? c.caseStatus;
+
+        const isJustValidated =
+          updates.validationStatus === 'Validated' &&
+          c.validationStatus !== 'Validated';
+
+        const merged = {
+          ...c,
+          ...updates,
+          validatedAt: isJustValidated
+            ? updates.validatedAt || DEMO_NOW_ISO
+            : updates.validatedAt ?? c.validatedAt,
+        };
+
+        const statutoryStatus = computeStatutoryKpStatus(merged);
         const autoArchive =
           updates.isArchived !== undefined
             ? updates.isArchived
-            : ['Settled', 'Dismissed', 'CFA_Issued'].includes(nextStatus)
-            ? true
-            : c.isArchived;
+            : ['Settled', 'Dismissed', 'CFA_Issued', 'Rejected'].includes(
+                  statutoryStatus
+                )
+              ? true
+              : c.isArchived;
+
+        const statutoryBadgeMap = {
+          Pending: 'Pending review',
+          Blotter_Recorded: 'For certification',
+          Active_Mediation: 'In Mediation',
+          Conciliation: 'Conciliation',
+          Arbitration: 'Arbitration',
+          Settled: 'Settled',
+          CFA_Issued: 'CFA Issued',
+          Rejected: 'Rejected',
+          Dismissed: 'Dismissed',
+        };
 
         return {
-          ...c,
-          ...updates,
+          ...merged,
+          caseStatus: statutoryStatus,
+          attentionBadge:
+            updates.attentionBadge !== undefined
+              ? updates.attentionBadge
+              : statutoryBadgeMap[statutoryStatus] || c.attentionBadge,
           handledByUserId: prev.currentUser?.userId || c.handledByUserId,
           isArchived: autoArchive,
           archivedAt: autoArchive && !c.archivedAt ? DEMO_NOW_ISO : c.archivedAt,
           attentionLabel:
-            updates.validationStatus === 'Validated' || updates.validationStatus === 'Rejected'
+            updates.validationStatus === 'Validated' ||
+            updates.validationStatus === 'Rejected'
               ? null
               : updates.attentionLabel !== undefined
-              ? updates.attentionLabel
-              : c.attentionLabel,
+                ? updates.attentionLabel
+                : c.attentionLabel,
         };
       });
 
@@ -250,7 +394,8 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
           targetRecordId: caseId,
           actionType: 'CASE_UPDATED',
           actionDetails:
-            auditNote || `Updated Case ${target?.caseNumber || caseId} (${target?.caseStatus}).`,
+            auditNote ||
+            `Updated Case ${target?.caseNumber || caseId} (${target?.caseStatus}).`,
         }),
       };
     });
@@ -334,7 +479,10 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
   const assignPangkatMember = (caseId, userId, panelRole = 'Member') => {
     const existing = state.pangkatAssignments.filter((p) => p.caseId === caseId);
     if (existing.some((p) => p.userId === userId)) {
-      return { ok: false, error: 'This Lupon member is already assigned to this case.' };
+      return {
+        ok: false,
+        error: 'This Lupon member is already assigned to this case.',
+      };
     }
     if (existing.length >= 3) {
       return {
@@ -365,6 +513,15 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
     }));
 
     return { ok: true };
+  };
+
+  const removePangkatMember = (caseId, userId) => {
+    setState((prev) => ({
+      ...prev,
+      pangkatAssignments: prev.pangkatAssignments.filter(
+        (p) => !(p.caseId === caseId && p.userId === userId)
+      ),
+    }));
   };
 
   // 7. Add Conciliation Note
@@ -448,7 +605,11 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
 
   // 10. Reset Demo Data to Original Seed State
   const resetDemoData = () => {
-    const fresh = createInitialSeedState();
+    const seed = createInitialSeedState();
+    const fresh = {
+      ...seed,
+      cases: normalizeCasesWithStatutoryTimeline(seed.cases),
+    };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
     setState(fresh);
   };
@@ -464,13 +625,17 @@ const loginStaff = ({ barangayName, mobileNumber, pin }) => {
         updateCaseRecord,
         saveHearing,
         assignPangkatMember,
+        removePangkatMember,
         addConciliationNote,
         updateMemberStatus,
         updateCurrentProfile,
         resetDemoData,
+        showToast,
+        dismissToast,
       }}
     >
       {children}
+      <ToastNotification toast={toast} onClose={dismissToast} />
     </BlotTrackContext.Provider>
   );
 }

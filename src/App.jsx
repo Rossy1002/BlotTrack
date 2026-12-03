@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { BlotTrackProvider } from './context/BlotTrackContext';
 import ProtectedLuponRoute from './components/ProtectedLuponRoute';
@@ -25,6 +25,7 @@ import LuponMembers from './pages/LuponMembers';
 import LuponProfile from './pages/LuponProfile';
 import LuponArchive from './pages/LuponArchive';
 import LuponAbout from './pages/LuponAbout';
+import PageLoader from './components/PageLoader';
 import './App.css';
 
 function AppShell({ language, setLanguage }) {
@@ -213,12 +214,25 @@ function AppShell({ language, setLanguage }) {
 
 function App() {
   const [language, setLanguage] = useState('bikol');
+  const [isReloading, setIsReloading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsReloading(false);
+    }, 750);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <BlotTrackProvider>
-      <BrowserRouter>
-        <AppShell language={language} setLanguage={setLanguage} />
-      </BrowserRouter>
+      {isReloading ? (
+        <PageLoader language={language} />
+      ) : (
+        <BrowserRouter>
+          <AppShell language={language} setLanguage={setLanguage} />
+        </BrowserRouter>
+      )}
     </BlotTrackProvider>
   );
 }

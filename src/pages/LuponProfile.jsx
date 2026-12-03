@@ -37,6 +37,11 @@ const VALIDATION_TEXT = {
     saving: 'Isine-save...',
     saved: 'Nai-save na!',
     save: 'I-save',
+    toastCautionTitle: 'Suri-on an Impormasyon',
+    toastProfileSavedTitle: 'Na-update an Profile',
+    toastProfileSavedMsg: 'Naitagama na an bagong impormasyon kan saimong account.',
+    toastPasswordSavedTitle: 'Nabago na an PIN / Password',
+    toastPasswordSavedMsg: 'Matrayumpong na-update an saimong security PIN.',
   },
   en: {
     fullNameRequired: 'Full Name is required.',
@@ -52,6 +57,11 @@ const VALIDATION_TEXT = {
     saving: 'Saving...',
     saved: 'Saved!',
     save: 'Save',
+    toastCautionTitle: 'Check Profile Details',
+    toastProfileSavedTitle: 'Profile Updated',
+    toastProfileSavedMsg: 'Your personal account details have been saved.',
+    toastPasswordSavedTitle: 'PIN / Password Updated',
+    toastPasswordSavedMsg: 'Your security PIN has been updated successfully.',
   },
 };
 
@@ -75,7 +85,7 @@ function mapPositionToRole(position) {
 }
 
 function LuponProfile({ language = 'bikol', onLanguageChange }) {
-  const { currentUser, updateCurrentProfile } = useBlotTrack();
+  const { currentUser, updateCurrentProfile, showToast } = useBlotTrack();
 
   const initialZone = ZONE_OPTIONS.includes(currentUser?.positionTitle)
     ? currentUser.positionTitle
@@ -148,11 +158,30 @@ function LuponProfile({ language = 'bikol', onLanguageChange }) {
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       setSavedNotice(false);
+      const firstError =
+        validationErrors.fullName ||
+        validationErrors.address ||
+        validationErrors.position ||
+        validationErrors.mobileNumber;
+      showToast({
+        variant: 'caution',
+        title: msg.toastCautionTitle,
+        message: firstError,
+      });
       return;
     }
 
     setErrors({});
     setIsSubmitting(true);
+
+    const prevSnapshot = currentUser
+      ? {
+          fullName: currentUser.fullName,
+          positionTitle: currentUser.positionTitle,
+          role: currentUser.role,
+          mobileNumber: currentUser.mobileNumber,
+        }
+      : null;
 
     const trimmedName = fullName.trim();
     const trimmedMobile = mobileNumber.trim();
@@ -168,6 +197,16 @@ function LuponProfile({ language = 'bikol', onLanguageChange }) {
     setMobileNumber(trimmedMobile);
     setSavedNotice(true);
     setIsSubmitting(false);
+
+    showToast({
+      variant: 'success',
+      title: msg.toastProfileSavedTitle,
+      message: msg.toastProfileSavedMsg,
+      onUndo: prevSnapshot
+        ? () => updateCurrentProfile(prevSnapshot)
+        : undefined,
+    });
+
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
@@ -179,6 +218,11 @@ function LuponProfile({ language = 'bikol', onLanguageChange }) {
       });
     }
     setSavedNotice(true);
+    showToast({
+      variant: 'success',
+      title: msg.toastPasswordSavedTitle,
+      message: msg.toastPasswordSavedMsg,
+    });
     setTimeout(() => setSavedNotice(false), 2500);
   };
 

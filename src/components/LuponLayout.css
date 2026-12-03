@@ -9,7 +9,7 @@
 }
 
 .lupon-workspace.is-large-text {
-  font-size: 108%;
+  zoom: 1.15;
 }
 
 .lupon-workspace.is-high-contrast {

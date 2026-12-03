@@ -39,7 +39,7 @@ function FileComplaintStep1({ language = 'bikol' }) {
       blotterBadge: 'BARANGAY BLOTTER',
       blotterTitle: 'Talaan nin Insidente',
       blotterDesc:
-        'Para sa police/record report na dae kaipuhan nin pag-aayos kan Lupon.',
+        'Para sa report na dae kaipuhan nin pag-aayos kan Lupon.',
       blotterExamples: [
         'Nawawarang gamit',
         'Shoplifting',
@@ -75,7 +75,7 @@ function FileComplaintStep1({ language = 'bikol' }) {
       blotterBadge: 'BARANGAY BLOTTER',
       blotterTitle: 'Incident Record',
       blotterDesc:
-        'For police/record reports that do not require Lupon settlement.',
+        'For reports that do not require Lupon settlement.',
       blotterExamples: [
         'Lost items',
         'Shoplifting',
